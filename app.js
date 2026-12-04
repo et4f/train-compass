@@ -16,6 +16,7 @@ const state = {
   types: new Set(),
   day: 0,
   hub: '',
+  trSel: new Set(['0', '1']),
   sort: 'dep',
 };
 
@@ -253,6 +254,7 @@ async function boot() {
   state.types = new Set(types);
   renderChips(types);
   bindDayChips();
+  bindTrChips();
 
   $('#snapDate').textContent = (d.meta.baseDate || '')
     ? `${d.meta.baseDate.slice(0, 4)}/${d.meta.baseDate.slice(4, 6)}/${d.meta.baseDate.slice(6, 8)}`
@@ -293,6 +295,36 @@ function bindDayChips() {
     state.day = Number(b.dataset.d);
     box.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === b));
     search();
+  });
+}
+
+function bindTrChips() {
+  const box = $('#trChips');
+  if (!box) return;
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('.chip');
+    if (!b) return;
+    const k = b.dataset.tr;
+    if (k === 'all') {
+      const all = ['0', '1', '2', '3'];
+      if (state.trSel.size === 4) state.trSel = new Set(['0', '1']);
+      else state.trSel = new Set(all);
+    } else if (state.trSel.has(k)) {
+      state.trSel.delete(k);
+      if (!state.trSel.size) state.trSel.add('0'); // 至少留一个
+    } else {
+      state.trSel.add(k);
+    }
+    syncTrChips();
+    search();
+  });
+  syncTrChips();
+}
+
+function syncTrChips() {
+  document.querySelectorAll('#trChips .chip').forEach((c) => {
+    const k = c.dataset.tr;
+    c.classList.toggle('on', k === 'all' ? state.trSel.size === 4 : state.trSel.has(k));
   });
 }
 
@@ -465,70 +497,190 @@ function search() {
 
   const trRes = findTransfers(PA, PB);
   const tr = trRes.list;
+  let baseArr = Infinity;
+  // 一次换乘方案的绝对到达时刻（首段发车是当天，所以直接 dep1 + total）
+  for (const x of tr) {
+    const a = x.lg.dep1 + x.total;
+    if (a < baseArr) baseArr = a;
+  }
+  const sel = state.trSel;
+  const wantDirect = sel.has('0');
+  const want1 = sel.has('1');
+  const want2 = sel.has('2');
+  const want3 = sel.has('3');
+  const wantDeep = want2 || want3;
 
-  $('#sumN').textContent = out.length;
-  $('#sumT').textContent =
-    (out.length ? `趟直达车次 · ${state.from} → ${state.to}` : `没有直达 · ${state.from} → ${state.to}`) +
-    (state.day ? ` · 周${'一二三四五六日'[state.day - 1]}` : '') +
-    (trRes.hubs.length ? `　${trRes.hubs.length} 个城市可换乘` : '');
+  const base = `${state.from} → ${state.to}`;
+  const dayTag = state.day ? ` · 周${'一二三四五六日'[state.day - 1]}` : '';
+  const counts = { d: wantDirect ? out.length : 0, t1: want1 ? tr.length : 0, t2: 0, t3: 0 };
+
+  function paintSum(bestDur, pending, n2, n3) {
+    if (typeof n2 === 'number') counts.t2 = n2;
+    if (typeof n3 === 'number') counts.t3 = n3;
+    const bits = [];
+    if (wantDirect) bits.push(`直达 ${counts.d}`);
+    if (want1) bits.push(`换 1 次 ${counts.t1}`);
+    if (want2) bits.push(`换 2 次 ${pending.t2 ? '…' : counts.t2}`);
+    if (want3) bits.push(`换 3 次 ${pending.t3 ? '…' : counts.t3}`);
+    const total = (wantDirect ? counts.d : 0) + (want1 ? counts.t1 : 0) + counts.t2 + counts.t3;
+    $('#sumN').textContent = total;
+    $('#sumT').textContent = `${bits.join(' · ')}　${base}${dayTag}`;
+    $('#sumTip').textContent = bestDur < Infinity ? `最快 ${durText(bestDur)}` : '';
+  }
+
   let fastest = Infinity;
-  for (const x of out) if (x.dur < fastest) fastest = x.dur;
-  for (const x of tr) if (x.total < fastest) fastest = x.total;
-  $('#sumTip').textContent =
-    (out.length || tr.length) && fastest < Infinity ? `最快 ${durText(fastest)}` : '';
+  for (const x of out) if (wantDirect && x.dur < fastest) fastest = x.dur;
+  for (const x of tr) if (want1 && x.total < fastest) fastest = x.total;
+  paintSum(fastest, { t2: want2, t3: want3 });
 
-  // 热门线路上百趟是常态，先渲染一屏，剩下的提示收窄条件
   const CAP = 60;
-  const shown = out.slice(0, CAP);
   const parts = [];
 
-  if (!out.length && !tr.length) {
+  // 换 1 次的城市筛选（只在勾了「换 1 次」时有意义）
+  let hubFilterCity = '';
+  if (want1 && trRes.hubs.length) {
+    const hubs = trRes.hubs;
+    hubFilterCity = state.hub && hubs.some((h) => h.city === state.hub) ? state.hub : '';
+    parts.push(
+      `<div class="sec">换 1 次可经由 ${hubs.length} 个城市中转<span class="sectip">点一下只看该城市</span></div>`
+    );
+    parts.push(
+      `<div class="chips hubs" id="hubChips">` +
+        `<button class="chip${hubFilterCity ? '' : ' on'}" type="button" data-hub="">全部</button>` +
+        (hubFilterCity ? hubs.filter((h) => h.city === hubFilterCity) : hubs)
+          .map(
+            (h) =>
+              `<button class="chip${h.city === hubFilterCity ? ' on' : ''}" type="button" data-hub="${h.city}" title="${h.n} 个方案，最快 ${durText(h.best)}">${h.city}</button>`
+          )
+          .join('') +
+        `</div>`
+    );
+  }
+
+  // 把所有勾选的类别汇成一个列表，按当前排序键统一排
+  const items = [];
+  if (wantDirect) {
+    for (const o of out) items.push({ k: 0, o, dep: o.dep, arr: o.arr, dur: o.dur });
+  }
+  if (want1) {
+    const pool = hubFilterCity ? trRes.byCity.get(hubFilterCity) || [] : tr;
+    for (const p of pool) items.push({ k: 1, p, dep: p.lg.dep1, arr: p.lg.dep1 + p.total, dur: p.total });
+  }
+
+  state._items = items;
+  state._paint = { wantDirect, want1, want2, want3, counts, paintSum, parts, base };
+
+  if (!wantDirect && !want1 && !wantDeep) {
+    list.innerHTML = `<div class="empty"><span class="big">🛤️</span>上面几种都关掉了，至少勾一个。</div>`;
+    return;
+  }
+  if (!items.length && !wantDeep) {
     list.innerHTML = `<div class="empty"><span class="big">🛤️</span>
-      这两个城市、这段时间窗里，没有直达车次，也没有能当天换乘的方案。<br />
-      试试放宽<b>出发</b>或<b>到达</b>的时间窗，或者换一对城市。</div>`;
+      这两个城市、这段时间窗里，没有你勾选的这几类车次。<br />
+      试试放宽时间窗，或者把「换 2 次」也勾上。</div>`;
     return;
   }
 
-  if (!out.length) {
-    parts.push(`<div class="nodirect">这两个城市之间没有直达车次，下面是可以换乘的方案。</div>`);
-  } else {
-    parts.push(shown.map(card).join(''));
-    if (out.length > CAP) {
-      parts.push(`<div class="more">还有 ${out.length - CAP} 趟直达没显示，收紧时间窗或换个排序再看。</div>`);
-    }
-  }
-
-  if (trRes.hubs.length) {
-    const hubs = trRes.hubs;
-    const shown = state.hub ? hubs.filter((h) => h.city === state.hub) : hubs;
-    const cur = state.hub && hubs.some((h) => h.city === state.hub) ? state.hub : '';
-    const plans = (cur ? trRes.byCity.get(cur) || [] : tr.length ? tr : [])
-      .slice(0, cur ? 24 : 14);
-    parts.push(
-      `<div class="sec">换乘 1 次${out.length ? '（备选）' : ''}<span class="sectip">可经由 ${hubs.length} 个城市中转</span></div>`
-    );
-    const top = hubs;
-    parts.push(
-      `<div class="chips hubs" id="hubChips">` +
-        `<button class="chip${cur ? '' : ' on'}" type="button" data-hub="">全部</button>` +
-        top
-          .map(
-            (h) =>
-              `<button class="chip${h.city === cur ? ' on' : ''}" type="button" data-hub="${h.city}" title="${h.n} 个方案，最快 ${durText(h.best)}">${h.city}</button>`
-          )
-          .join('') +
-
-        `</div>`
-    );
-    parts.push(
-      plans.length
-        ? plans.map(trCard).join('')
-        : `<div class="nodirect">没有符合当前条件的方案。</div>`
-    );
-  }
-
+  parts.push(`<div id="listHead"></div>`);
   list.innerHTML = parts.join('');
+  paintItems();
   writeURL();
+  if (wantDeep) kickDeep(PA, PB, baseArr, want2, want3, paintSum);
+}
+
+function paintItems() {
+  const st = state._paint;
+  if (!st) return;
+  const items = state._items.slice();
+  if (state.sort === 'tr') items.sort((a, b) => a.k - b.k || a.dur - b.dur);
+  else if (state.sort === 'dur') items.sort((a, b) => a.dur - b.dur || a.k - b.k);
+  else if (state.sort === 'arr') items.sort((a, b) => a.arr - b.arr || a.k - b.k);
+  else items.sort((a, b) => a.dep - b.dep || a.k - b.k);
+
+  const CAP = 60;
+  const head = document.getElementById('listHead');
+  if (!head) return;
+  head.innerHTML = items.length
+    ? items
+        .slice(0, CAP)
+        .map((it) => renderTrip(it))
+        .join('') + (items.length > CAP ? `<div class="more">还有 ${items.length - CAP} 个没显示，收紧条件再看。</div>` : '')
+    : `<div class="empty"><span class="big">🛤️</span>这两个城市、这段时间窗里，没有你勾选的这几类车次。</div>`;
+}
+
+function renderTrip(it) {
+  const st = (code) => (ST[code] ? ST[code][0] : code);
+  let legs;
+  let extra = '';
+
+  if (it.k === 0) {
+    const o = it.o;
+    const s = o.t.s;
+    legs = [
+      { train: o.t, boardCode: s[o.i][0], alightCode: s[o.j][0], depAbs: o.dep, arrAbs: o.arr },
+    ];
+    extra = `经停 ${s.length} 站 · 全程 ${st(s[0][0])} → ${st(s[s.length - 1][0])}`;
+  } else if (it.k === 1) {
+    const p = it.p;
+    const dep = p.lg.dep1;
+    const arr = dep + p.total;
+    const arr1 = dep + ((((p.lg.arr - dep) % 1440) + 1440) % 1440);
+    legs = [
+      { train: p.t1, boardCode: p.t1.s[p.lg.si][0], alightCode: p.t1.s[p.lg.k][0], depAbs: dep, arrAbs: arr1 },
+      { train: p.t2, boardCode: p.t2.s[p.k2][0], alightCode: p.toCode, depAbs: arr1 + p.wait, arrAbs: arr },
+    ];
+  } else {
+    legs = it.j.legs;
+  }
+
+  const dep = legs[0].depAbs;
+  const arr = legs[legs.length - 1].arrAbs;
+  const dur = arr - dep;
+  const base = Math.floor(dep / 1440);
+  const arrDay = Math.floor(arr / 1440) - base;
+
+  let maxWait = 0;
+  const hops = [];
+  for (let i = 0; i < legs.length - 1; i++) {
+    const g = legs[i];
+    const w = legs[i + 1].depAbs - g.arrAbs;
+    if (w > maxWait) maxWait = w;
+    const cross = g.alightCode !== legs[i + 1].boardCode;
+    hops.push({ name: st(g.alightCode) + (cross ? ' ⇢ ' + st(legs[i + 1].boardCode) : ''), wait: w });
+  }
+
+  const cities = [];
+  for (let i = 0; i < legs.length - 1; i++) {
+    const c = ST[legs[i].alightCode] ? ST[legs[i].alightCode][1] : '';
+    if (c && cities[cities.length - 1] !== c) cities.push(c);
+  }
+
+  const label = it.k === 0 ? '直达' : `换 ${it.k} 次`;
+  const cars = legs.map((g) => g.train.c).join(' + ');
+  const foot = cities.length ? `经 ${cities.join(' · ')}` : extra;
+  const hopHtml = hops.length
+    ? `<i class="arw">→</i>` +
+      hops
+        .map((h) => `<span class="hop" title="${h.name} 等 ${durText(h.wait)}">${h.name}<em>等 ${durText(h.wait)}</em></span>`)
+        .join('<i class="arw">→</i>') +
+      `<i class="arw">→</i>`
+    : `<i class="arw">→</i>`;
+
+  return `<article class="trip2 lv${it.k}">
+    <div class="badge">${label}</div>
+    <div class="body">
+      <div class="times">
+        <b>${hm(dep % 1440)}</b><span class="sn">${st(legs[0].boardCode)}</span>
+        <span class="mid">${hopHtml}</span>
+        <b>${hm(arr % 1440)}${arrDay ? `<small>+${arrDay}</small>` : ''}</b><span class="sn">${st(legs[legs.length - 1].alightCode)}</span>
+      </div>
+      <div class="chain">${hops.length ? cars : ''}</div>
+    </div>
+    <div class="right">
+      <div class="dur">${durText(dur)}</div>
+      <div class="via">${foot}${maxWait ? ` · 最长等 ${durText(maxWait)}` : ''}</div>
+    </div>
+  </article>`;
 }
 
 function card(o) {
@@ -564,6 +716,99 @@ function card(o) {
   </article>`;
 }
 
+/** 把多段行程渲染成一张卡（2 段或 3 段） */
+function legsCard(j) {
+  const legs = j.legs;
+  const st = (code) => (ST[code] ? ST[code][0] : code);
+  const cities = [];
+  for (let i = 0; i < legs.length - 1; i++) {
+    const c = ST[legs[i].alightCode] ? ST[legs[i].alightCode][1] : '';
+    if (c && cities[cities.length - 1] !== c) cities.push(c);
+  }
+  const base = Math.floor(j.start / 1440);
+  const head = legs.map((g) => g.train.c).join(' + ');
+  let body = '';
+  let prevCode = null;
+  let prevTime = null;
+  for (const g of legs) {
+    if (prevTime !== null) {
+      const diff = prevCode !== g.boardCode;
+      const w = g.depAbs - prevTime;
+      body +=
+        '<div class="wait">' +
+        (diff ? `${st(prevCode)} 下车，换到 ${st(g.boardCode)}，` : `在 ${st(g.boardCode)} `) +
+        `等 ${durText(w)}</div>`;
+    }
+    const depDay = Math.floor(g.depAbs / 1440) - base;
+    const arrDay = Math.floor(g.arrAbs / 1440) - base;
+    body +=
+      '<div class="leg">' +
+      `<b>${hm(g.depAbs % 1440)}${depDay ? `<small>+${depDay}</small>` : ''}</b><span class="st">${st(g.boardCode)}</span>` +
+      '<i>→</i>' +
+      `<b>${hm(g.arrAbs % 1440)}${arrDay ? `<small>+${arrDay}</small>` : ''}</b><span class="st">${st(g.alightCode)}</span>` +
+      `<span class="no">${g.train.c}</span>` +
+      '</div>';
+    prevCode = g.alightCode;
+    prevTime = g.arrAbs;
+  }
+  return `<article class="trip transfer">
+    <div class="head">
+      <span class="code">${head}</span>
+      <span class="tag tr">经 ${cities.join(' · ')}</span>
+      <span class="dur">共 ${durText(j.arr - j.start)}</span>
+    </div>
+    <div class="legs">${body}</div>
+  </article>`;
+}
+
+/** 用标签搜索核算 2 次以上换乘 */
+function multiTransfer(PA, PB, arrLimit) {
+  if (!window.RS || !PA || !PB) return null;
+  if (!DATA._router) {
+    DATA._router = window.RS.createRouter(DATA, ST, CIX);
+  }
+  const r = DATA._router.search(PA.codes, PB.codes, {
+    depWin: state.dep, arrWin: state.arr, types: state.types.size ? state.types : null,
+    day: state.day, minSame: MIN_SAME, minDiff: MIN_DIFF, crossStation: true,
+    arrLimit: Number.isFinite(arrLimit) ? arrLimit : Infinity,
+  });
+  const maxLegs = state.trSel.has('3') ? 4 : 3;
+  const list = r.journeys.filter((j) => j.legs.length >= 2 && j.legs.length <= maxLegs);
+  return { list, ladder: r.ladder };
+}
+
+let deepSeq = 0;
+function kickDeep(PA, PB, baseArr, want2, want3, paintSum) {
+  const seq = ++deepSeq;
+  setTimeout(() => {
+    if (seq !== deepSeq) return;
+    let multi = null;
+    try {
+      multi = multiTransfer(PA, PB, baseArr);
+    } catch (e) {
+      return;
+    }
+    if (!multi || seq !== deepSeq || !state._items) return;
+
+    let n2 = 0;
+    let n3 = 0;
+    for (const j of multi.list) {
+      const legs = j.legs.length;
+      if (legs === 3 && want2) {
+        state._items.push({ k: 2, j, dep: j.start, arr: j.arr, dur: j.arr - j.start });
+        n2++;
+      } else if (legs === 4 && want3) {
+        state._items.push({ k: 3, j, dep: j.start, arr: j.arr, dur: j.arr - j.start });
+        n3++;
+      }
+    }
+    paintItems();
+    let best = Infinity;
+    for (const it of state._items) if (it.dur < best) best = it.dur;
+    if (paintSum) paintSum(best, { t2: false, t3: false }, n2, n3);
+  }, 16);
+}
+
 function trCard(p) {
   const s1 = p.t1.s;
   const s2 = p.t2.s;
@@ -575,7 +820,7 @@ function trCard(p) {
   return `<article class="trip transfer">
     <div class="head">
       <span class="code">${p.t1.c} + ${p.t2.c}</span>
-      <span class="tag tr">经 ${p.city}</span>
+      <span class="tag lv1b">换 1 次</span><span class="tag tr">经 ${p.city}</span>
       <span class="dur">共 ${durText(p.total)}</span>
     </div>
     <div class="legs">
@@ -606,7 +851,12 @@ function writeURL() {
   if (state.arr[0] > 0) p.set('a0', hm(state.arr[0]));
   if (state.arr[1] < 1439) p.set('a1', hm(state.arr[1]));
   if (state.day) p.set('day', state.day);
+  if (state.sort !== 'dep') p.set('sort', state.sort);
   if (state.hub) p.set('hub', state.hub);
+  {
+    const sel = ['0', '1', '2', '3'].filter((k) => state.trSel.has(k));
+    if (sel.join(',') !== '0,1') p.set('tr', sel.join(','));
+  }
   const q = p.toString();
   try {
     history.replaceState(null, '', q ? '?' + q : location.pathname);
@@ -627,7 +877,16 @@ function readURL() {
   state.to = $('#toCity').value.trim();
   state.dep = [t2m($('#depFrom').value) ?? 0, t2m($('#depTo').value) ?? 1439];
   state.arr = [t2m($('#arrFrom').value) ?? 0, t2m($('#arrTo').value) ?? 1439];
+  if (p.get('sort') && ['dep', 'arr', 'dur', 'tr'].includes(p.get('sort'))) {
+    state.sort = p.get('sort');
+    $('#sort').value = state.sort;
+  }
   if (p.get('hub')) state.hub = p.get('hub');
+  if (p.get('tr')) {
+    const keys = p.get('tr').split(',').filter((k) => ['0', '1', '2', '3'].includes(k));
+    if (keys.length) state.trSel = new Set(keys);
+    syncTrChips();
+  }
   if (p.get('day')) {
     state.day = Number(p.get('day')) || 0;
     document.querySelectorAll('#dayChips .chip').forEach((c) => c.classList.toggle('on', Number(c.dataset.d) === state.day));

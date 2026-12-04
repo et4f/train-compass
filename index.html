@@ -41,67 +41,82 @@
       </header>
 
       <section class="panel query">
-        <div class="row cities">
-          <div class="field grow">
-            <span class="lbl">始发地</span>
-            <input id="fromCity" list="cityList" placeholder="北京" autocomplete="off" />
+        <div class="qmain">
+          <div class="qrow">
+            <div class="field grow">
+              <span class="lbl">始发地</span>
+              <input id="fromCity" list="cityList" placeholder="北京" autocomplete="off" />
+            </div>
+            <button class="swap" id="swapBtn" type="button" title="对调">⇄</button>
+            <div class="field grow">
+              <span class="lbl">目的地</span>
+              <input id="toCity" list="cityList" placeholder="上海" autocomplete="off" />
+            </div>
+            <datalist id="cityList"></datalist>
           </div>
-          <button class="swap" id="swapBtn" type="button" title="对调">⇄</button>
-          <div class="field grow">
-            <span class="lbl">目的地</span>
-            <input id="toCity" list="cityList" placeholder="上海" autocomplete="off" />
-          </div>
-          <datalist id="cityList"></datalist>
-        </div>
 
-        <div class="row times">
-          <div class="field">
-            <span class="lbl">出发时间</span>
-            <div class="range">
-              <input type="time" id="depFrom" value="00:00" />
-              <span class="dash">–</span>
-              <input type="time" id="depTo" value="23:59" />
+          <div class="qrow qtimes">
+            <div class="field">
+              <span class="lbl">出发时间</span>
+              <div class="range">
+                <input type="time" id="depFrom" value="00:00" />
+                <span class="dash">–</span>
+                <input type="time" id="depTo" value="23:59" />
+              </div>
+            </div>
+            <div class="field">
+              <span class="lbl">到达时间</span>
+              <div class="range">
+                <input type="time" id="arrFrom" value="00:00" />
+                <span class="dash">–</span>
+                <input type="time" id="arrTo" value="23:59" />
+              </div>
+            </div>
+            <div class="field qsort">
+              <span class="lbl">排序</span>
+              <select id="sort" class="sel">
+                <option value="dep">发车最早</option>
+                <option value="arr">到达最早</option>
+                <option value="dur">用时最短</option>
+                <option value="tr">换乘最少</option>
+              </select>
             </div>
           </div>
-          <div class="field">
-            <span class="lbl">到达时间</span>
-            <div class="range">
-              <input type="time" id="arrFrom" value="00:00" />
-              <span class="dash">–</span>
-              <input type="time" id="arrTo" value="23:59" />
+
+          <p class="hint" id="hint">时间窗可以跨零点，出发设 22:00–02:00 也算。城市名、车站名都能填。</p>
+        </div>
+
+        <aside class="qside">
+          <div class="fgroup">
+            <span class="flbl">车次</span>
+            <div class="chips" id="typeChips"></div>
+          </div>
+          <div class="fgroup">
+            <span class="flbl">星期</span>
+            <div class="chips" id="dayChips">
+              <button class="chip on" type="button" data-d="0">全部</button>
+              <button class="chip" type="button" data-d="1">一</button>
+              <button class="chip" type="button" data-d="2">二</button>
+              <button class="chip" type="button" data-d="3">三</button>
+              <button class="chip" type="button" data-d="4">四</button>
+              <button class="chip" type="button" data-d="5">五</button>
+              <button class="chip" type="button" data-d="6">六</button>
+              <button class="chip" type="button" data-d="7">日</button>
             </div>
+            <span class="fnote" id="dayHint"></span>
           </div>
-          <div class="field">
-            <span class="lbl">排序</span>
-            <select id="sort" class="sel">
-              <option value="dep">发车最早</option>
-              <option value="dur">历时最短</option>
-              <option value="arr">到达最早</option>
-            </select>
+          <div class="fgroup">
+            <span class="flbl">换乘</span>
+            <div class="chips" id="trChips">
+              <button class="chip mini" type="button" data-tr="all">全选</button>
+              <button class="chip on" type="button" data-tr="0">直达</button>
+              <button class="chip on" type="button" data-tr="1">换 1 次</button>
+              <button class="chip" type="button" data-tr="2">换 2 次</button>
+              <button class="chip" type="button" data-tr="3">换 3 次</button>
+            </div>
+            <span class="fnote" id="trHint"></span>
           </div>
-        </div>
-
-        <div class="row types">
-          <span class="lbl">车次类型</span>
-          <div class="chips" id="typeChips"></div>
-        </div>
-
-        <div class="row types">
-          <span class="lbl">星期</span>
-          <div class="chips" id="dayChips">
-            <button class="chip on" type="button" data-d="0">全部</button>
-            <button class="chip" type="button" data-d="1">一</button>
-            <button class="chip" type="button" data-d="2">二</button>
-            <button class="chip" type="button" data-d="3">三</button>
-            <button class="chip" type="button" data-d="4">四</button>
-            <button class="chip" type="button" data-d="5">五</button>
-            <button class="chip" type="button" data-d="6">六</button>
-            <button class="chip" type="button" data-d="7">日</button>
-          </div>
-          <span class="hint inline" id="dayHint"></span>
-        </div>
-
-        <p class="hint" id="hint">时间窗可以跨零点，比如出发设 22:00–02:00。选「星期」只会列出那天开行的车。</p>
+        </aside>
       </section>
 
       <section class="result">
@@ -137,6 +152,7 @@
         </div>
       </footer>
     </div>
+    <script src="search.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
