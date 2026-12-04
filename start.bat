@@ -4,7 +4,7 @@ cd /d "%~dp0"
 set PORT=8812
 where node >nul 2>nul
 if errorlevel 1 (
-  echo [x] Node.js not found. Install Node 18+ to use the price feature.
+  echo [x] Node.js not found. Install Node 18+ first: https://nodejs.org/
   pause
   exit /b 1
 )
