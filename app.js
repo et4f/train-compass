@@ -23,6 +23,7 @@ let DATA = null;
 let ST = null;
 let CITY = null;
 let CIX = null; // 城市 → 经过该城的车次（打包成 车次下标<<8 | 停靠下标）
+let PLACE = null; // 地名 → { codes, city, kind }，城市名和站名都能查
 
 const $ = (s) => document.querySelector(s);
 
@@ -60,16 +61,49 @@ function buildCityIndex(trains) {
   return idx;
 }
 
+/* ---------- 地名解析：城市名与站名 ---------- */
+// 城市是一个集合（北京＝北京＋北京南＋北京西…），车站是单个点。
+// 两者都当「地名」处理：查到的是一组站码，后面的匹配逻辑只认站码，
+// 所以城市查询与站名查询走同一条路。
+function buildPlaces() {
+  PLACE = new Map();
+  for (const [city, codes] of Object.entries(CITY)) {
+    PLACE.set(city, { codes: new Set(codes), city, kind: 'city', name: city });
+  }
+  for (const [code, info] of Object.entries(ST)) {
+    const name = info && info[0];
+    if (!name || PLACE.has(name)) continue; // 与城市同名的站（如「上海」站）以城市为准
+    PLACE.set(name, { codes: new Set([code]), city: info[1] || name, kind: 'station', name });
+  }
+}
+
+function resolvePlace(text) {
+  const raw = String(text || '').trim().replace(/[\s\u3000]+/g, '');
+  if (!raw) return null;
+  if (PLACE.has(raw)) return PLACE.get(raw);
+  const alt = raw.replace(/(市|站)$/, '');
+  if (alt && PLACE.has(alt)) return PLACE.get(alt);
+  // 允许打一半：取唯一的前缀匹配，多个等长候选就当作有歧义，不猜
+  const cands = [];
+  for (const k of PLACE.keys()) if (k.startsWith(alt)) cands.push(k);
+  if (!cands.length) return null;
+  cands.sort((a, b) => a.length - b.length);
+  if (cands.length > 1 && cands[0].length === cands[1].length) return null;
+  return PLACE.get(cands[0]);
+}
+
 /* ---------- 换乘（只中转一次） ---------- */
 const MIN_SAME = 20;   // 同站换乘最少留 20 分钟
 const MIN_DIFF = 60;   // 同城不同站最少留 60 分钟
 const MAX_WAIT = 360;  // 等车超过 6 小时就不列了
 
-function findTransfers(fromCity, toCity) {
+function findTransfers(fromPlace, toPlace) {
   const N = DATA.trains.length;
-  const toSet = new Set(CITY[toCity] || []);
-  const fromSet = new Set(CITY[fromCity] || []);
-  if (!toSet.size || !fromSet.size) return { list: [], hubs: 0 };
+  const fromCity = fromPlace.city;
+  const toCity = toPlace.city;
+  const toSet = toPlace.codes;
+  const fromSet = fromPlace.codes;
+  if (!toSet.size || !fromSet.size) return { list: [], hubs: [], byCity: new Map() };
 
   // 每趟车到终点城的下标与时刻（-1 表示不到），用定长数组比 Map 快一个量级
   const toJ = new Int32Array(N).fill(-1);
@@ -211,6 +245,7 @@ async function boot() {
   CITY = d.cities;
   d.trains.forEach((t, i) => (t.__i = i));
   CIX = buildCityIndex(d.trains);
+  buildPlaces();
 
   const types = [...new Set(d.trains.map((t) => t.t))].sort(
     (a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99)
@@ -226,10 +261,14 @@ async function boot() {
   $('#cityCount').textContent = Object.keys(d.cities).length;
 
   const dl = $('#cityList');
-  dl.innerHTML = Object.keys(d.cities)
-    .sort((a, b) => a.localeCompare(b, 'zh'))
-    .map((c) => `<option value="${c}"></option>`)
-    .join('');
+  const cityNames = new Set(Object.keys(d.cities));
+  const names = [...cityNames];
+  for (const code of Object.keys(d.stations)) {
+    const n = d.stations[code] && d.stations[code][0];
+    if (n && !cityNames.has(n)) names.push(n);
+  }
+  names.sort((a, b) => a.localeCompare(b, 'zh'));
+  dl.innerHTML = names.map((c) => `<option value="${c}"></option>`).join('');
 
   const total = d.trains.length;
   const daily = d.trains.filter((t) => !t.m).length;
@@ -360,8 +399,10 @@ function applyTheme() {
 /* ---------- 查询 ---------- */
 function search() {
   const list = $('#list');
-  const A = new Set(CITY[state.from] || []);
-  const B = new Set(CITY[state.to] || []);
+  const PA = resolvePlace(state.from);
+  const PB = resolvePlace(state.to);
+  const A = PA ? PA.codes : new Set();
+  const B = PB ? PB.codes : new Set();
 
   if (!state.from || !state.to) {
     $('#sumN').textContent = 0;
@@ -372,7 +413,7 @@ function search() {
       比如「北京 → 上海」「成都 → 昆明」。</div>`;
     return;
   }
-  if (state.from === state.to) {
+  if (PA && PB && PA.codes.size === PB.codes.size && [...PA.codes].every((c) => PB.codes.has(c))) {
     $('#sumN').textContent = 0;
     $('#sumT').textContent = '始发地与目的地相同';
     $('#sumTip').textContent = '';
@@ -381,9 +422,10 @@ function search() {
   }
   if (!A.size || !B.size) {
     $('#sumN').textContent = 0;
-    $('#sumT').textContent = '没找到这个城市';
+    $('#sumT').textContent = '没找到这个地名';
     list.innerHTML = `<div class="empty"><span class="big">📍</span>
-      「${!A.size ? state.from : state.to}」不在收录范围内，<br />试试输入地级市名称，比如「苏州」「洛阳」。</div>`;
+      「${!A.size ? state.from : state.to}」不在收录范围内，<br />
+      城市名和车站名都能查，比如「苏州」「上海虹桥」「金山卫」。</div>`;
     return;
   }
 
@@ -421,7 +463,7 @@ function search() {
     state.sort === 'dur' ? a.dur - b.dur : state.sort === 'arr' ? a.arr - b.arr : a.dep - b.dep
   );
 
-  const trRes = findTransfers(state.from, state.to);
+  const trRes = findTransfers(PA, PB);
   const tr = trRes.list;
 
   $('#sumN').textContent = out.length;
