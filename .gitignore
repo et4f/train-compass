@@ -1,0 +1,15 @@
+# 抓取中间产物（体积大，可用 scripts/ 重新生成）
+data/sch/
+data/week/
+data/idx/
+data/price-cache.json
+scripts/run-full.sh
+
+# 推广素材与构建输出
+推广素材/
+dist/*.html
+nohup*.out
+*.log
+
+# 本地抓取脚本（依赖本机路径与夜宿火车的车站字典）
+_dev/

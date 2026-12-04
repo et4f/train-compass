@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>车次罗盘 · 按时间窗查直达车次</title>
+    <meta name="description" content="给定始发地和目的地，用出发时间、到达时间两个窗口，筛出所有直达车次与换乘方案。" />
+    <script>
+      // 首屏前定主题，避免从深色闪一下再变浅
+      (function () {
+        try {
+          var t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('compass-theme');
+          if (t === 'light') document.documentElement.setAttribute('data-theme', 'light');
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <div class="brand">
+          <div class="mark">🧭</div>
+          <div>
+            <h1>车次罗盘</h1>
+            <p class="sub">选好始发地和目的地，再给出发、到达各一个时间窗——列出所有对得上的直达车次。</p>
+          </div>
+        </div>
+        <div class="meta">
+          <div>时刻表日期 <b id="snapDate">—</b></div>
+          <div>收录 <b id="trainCount">—</b> 趟车 · <b id="cityCount">—</b> 座城市</div>
+          <button class="ghost" id="themeBtn" type="button">🌙 夜间</button>
+        </div>
+      </header>
+
+      <section class="panel query">
+        <div class="row cities">
+          <div class="field grow">
+            <span class="lbl">始发地</span>
+            <input id="fromCity" list="cityList" placeholder="北京" autocomplete="off" />
+          </div>
+          <button class="swap" id="swapBtn" type="button" title="对调">⇄</button>
+          <div class="field grow">
+            <span class="lbl">目的地</span>
+            <input id="toCity" list="cityList" placeholder="上海" autocomplete="off" />
+          </div>
+          <datalist id="cityList"></datalist>
+        </div>
+
+        <div class="row times">
+          <div class="field">
+            <span class="lbl">出发时间</span>
+            <div class="range">
+              <input type="time" id="depFrom" value="00:00" />
+              <span class="dash">–</span>
+              <input type="time" id="depTo" value="23:59" />
+            </div>
+          </div>
+          <div class="field">
+            <span class="lbl">到达时间</span>
+            <div class="range">
+              <input type="time" id="arrFrom" value="00:00" />
+              <span class="dash">–</span>
+              <input type="time" id="arrTo" value="23:59" />
+            </div>
+          </div>
+          <div class="field">
+            <span class="lbl">排序</span>
+            <select id="sort" class="sel">
+              <option value="dep">发车最早</option>
+              <option value="dur">历时最短</option>
+              <option value="arr">到达最早</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row types">
+          <span class="lbl">车次类型</span>
+          <div class="chips" id="typeChips"></div>
+        </div>
+
+        <div class="row types">
+          <span class="lbl">星期</span>
+          <div class="chips" id="dayChips">
+            <button class="chip on" type="button" data-d="0">全部</button>
+            <button class="chip" type="button" data-d="1">一</button>
+            <button class="chip" type="button" data-d="2">二</button>
+            <button class="chip" type="button" data-d="3">三</button>
+            <button class="chip" type="button" data-d="4">四</button>
+            <button class="chip" type="button" data-d="5">五</button>
+            <button class="chip" type="button" data-d="6">六</button>
+            <button class="chip" type="button" data-d="7">日</button>
+          </div>
+          <span class="hint inline" id="dayHint"></span>
+        </div>
+
+        <p class="hint" id="hint">时间窗可以跨零点，比如出发设 22:00–02:00。选「星期」只会列出那天开行的车。</p>
+      </section>
+
+      <section class="result">
+        <div class="sumline">
+          <div><b id="sumN">0</b> <span id="sumT">趟直达车次</span></div>
+          <div class="sumtip" id="sumTip"></div>
+        </div>
+        <div id="list"></div>
+      </section>
+
+      <footer class="notes">
+        <div>
+          <b>怎么用</b>：填始发地、目的地，再按需要收窄两个时间窗。留空即全天。
+          两个城市都有多个车站（比如北京有北京、北京西、北京南、北京丰台），会自动一起找。
+        </div>
+        <div>
+          <b>数据</b>：来自 12306 公开时刻表，每天更新一次，为运行图计划时刻。
+          覆盖普速（Z/N/V）、旅游（Y）、动集（D）与高速动车组（G），含白天与夜间车次；城际（C）、市郊（S）未收录。
+        </div>
+        <div>
+          <b>开行日</b>：<b id="dayStat">—</b>选「星期」即可筛掉那天不开的车。
+        </div>
+        <div>
+          <b>换乘</b>：只算中转一次的方案，同站换乘至少留 20 分钟、同城换站至少留 60 分钟，
+          等车超过 6 小时的不列；第一程能直达、或第二程本来就经过起点的绕路方案会被剔掉。
+          所有能中转的城市都列成按钮，点一下只看该城市出发的方案。
+        </div>
+        <div>
+          <b>没有票价</b>：票价按区间算、按车次浮动，得现查才有准确值，这一版不提供。
+        </div>
+        <div>
+          <b>声明</b>：与 12306 无关联，不提供购票、余票查询，仅作出行参考。
+        </div>
+      </footer>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>
