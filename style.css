@@ -12,7 +12,7 @@
   --cyan: #57c9f5;
   --green: #4fd1a5;
   --r: 14px;
-  --shadow: 0 18px 40px -20px rgba(0, 0, 0, 0.9);
+  --shadow: 0 10px 24px -18px rgba(0, 0, 0, 0.85);
 }
 
 * { box-sizing: border-box; }
@@ -138,9 +138,13 @@ header.top {
 }
 
 @media (max-width: 620px) {
-  .qtimes { grid-template-columns: 1fr 1fr; }
-  .qsort { grid-column: span 2; }
+  .qtimes { grid-template-columns: 1fr; }
+  .qsort { grid-column: auto; }
   .flbl { flex: 0 0 26px; }
+  .fgroup .chip { padding: 5px 9px; font-size: 12px; min-width: 26px; }
+  .fgroup .chips { gap: 5px; }
+  .range input { min-width: 0; flex: 1 1 0; }
+  .range .sep { flex: 0 0 auto; }
 }
 
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -288,6 +292,7 @@ input[type="time"] { font-variant-numeric: tabular-nums; }
   --dim2: #8b97ae;
   --cyan: #1f7ad4;
   --amber: #c07a10;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
   background:
     radial-gradient(1100px 600px at 12% -8%, rgba(31, 122, 212, 0.08), transparent 60%),
     radial-gradient(900px 520px at 92% 4%, rgba(192, 122, 16, 0.07), transparent 62%),
@@ -485,6 +490,7 @@ body[data-theme="light"] .tag.tr { color: #14724a; border-color: rgba(20, 114, 7
 }
 .trip2 .chain b { color: var(--dim); font-weight: 600; }
 .trip2 .chain i { margin: 0 6px; opacity: 0.5; font-style: normal; }
+.trip2 .chain .chops { display: none; }
 
 .trip2 .right { text-align: right; }
 .trip2 .dur {
@@ -505,9 +511,49 @@ body[data-theme="light"] .trip2.lv2 .badge { color: #8a5a00; }
 body[data-theme="light"] .trip2.lv3 .badge { color: #a03a28; }
 
 @media (max-width: 620px) {
-  .trip2 { grid-template-columns: 52px minmax(0, 1fr); gap: 10px; }
-  .trip2 .right { grid-column: span 2; text-align: left; display: flex; gap: 10px; align-items: baseline; }
-  .trip2 .times b { font-size: 19px; }
+  .trip2 {
+    grid-template-columns: 46px minmax(0, 1fr);
+    grid-template-areas: "badge times" "badge chain" "right right";
+    row-gap: 3px;
+    column-gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    margin-bottom: 6px;
+  }
+  .trip2 .badge { grid-area: badge; font-size: 11px; min-height: 0; }
+  .trip2 .body { display: contents; }
+  .trip2 .times { grid-area: times; gap: 6px; row-gap: 2px; }
+  .trip2 .chain { grid-area: chain; margin-top: 0; }
+  .trip2 .right {
+    grid-area: right;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px dashed var(--line);
+    text-align: left;
+  }
+  .trip2 .times b { font-size: 18px; letter-spacing: 0.2px; }
+  .trip2 .times .sn { font-size: 11.5px; }
+  .trip2 .times { flex-wrap: nowrap; gap: 6px; }
+  .trip2 .mid { display: none; }
+  .trip2 .mid + .arw { display: none; }
+  .trip2 .chain { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.5; }
+  .trip2 .chain .chops { display: inline; color: var(--dim); }
+  .trip2 .chain .chops:not(:empty)::before { content: "· "; opacity: 0.5; }
+  .trip2 .via {
+    margin-top: 0;
+    text-align: right;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 10.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .trip2 .dur { font-size: 14px; }
 }
 .tag.lv1b { color: var(--cyan); background: rgba(87, 201, 245, 0.1); border-color: rgba(87, 201, 245, 0.25); font-weight: 700; }
 

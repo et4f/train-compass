@@ -658,23 +658,23 @@ function renderTrip(it) {
   const label = it.k === 0 ? '直达' : `换 ${it.k} 次`;
   const cars = legs.map((g) => g.train.c).join(' + ');
   const foot = cities.length ? `经 ${cities.join(' · ')}` : extra;
+  const pills = hops
+    .map((h) => `<span class="hop" title="${h.name} 等 ${durText(h.wait)}">${h.name}<em>等 ${durText(h.wait)}</em></span>`)
+    .join('<i class="arw">→</i>');
   const hopHtml = hops.length
-    ? `<i class="arw">→</i>` +
-      hops
-        .map((h) => `<span class="hop" title="${h.name} 等 ${durText(h.wait)}">${h.name}<em>等 ${durText(h.wait)}</em></span>`)
-        .join('<i class="arw">→</i>') +
-      `<i class="arw">→</i>`
+    ? `<i class="arw">→</i><span class="mid">${pills}</span><i class="arw">→</i>`
     : `<i class="arw">→</i>`;
+  const hopText = hops.map((h) => `${h.name} 等 ${durText(h.wait)}`).join(' · ');
 
   return `<article class="trip2 lv${it.k}">
     <div class="badge">${label}</div>
     <div class="body">
       <div class="times">
         <b>${hm(dep % 1440)}</b><span class="sn">${st(legs[0].boardCode)}</span>
-        <span class="mid">${hopHtml}</span>
+        ${hopHtml}
         <b>${hm(arr % 1440)}${arrDay ? `<small>+${arrDay}</small>` : ''}</b><span class="sn">${st(legs[legs.length - 1].alightCode)}</span>
       </div>
-      <div class="chain">${hops.length ? cars : ''}</div>
+      <div class="chain"><span class="cars">${cars}</span><span class="chops">${hopText}</span>${it.k === 0 && it.o.t.m && it.o.t.m.length < 7 ? `` : ''}</div>
     </div>
     <div class="right">
       <div class="dur">${durText(dur)}</div>
