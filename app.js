@@ -674,7 +674,7 @@ function renderTrip(it) {
         ${hopHtml}
         <b>${hm(arr % 1440)}${arrDay ? `<small>+${arrDay}</small>` : ''}</b><span class="sn">${st(legs[legs.length - 1].alightCode)}</span>
       </div>
-      <div class="chain"><span class="cars">${cars}</span><span class="chops">${hopText}</span>${it.k === 0 && it.o.t.m && it.o.t.m.length < 7 ? `` : ''}</div>
+      <div class="chain"><span class="cars">${cars}</span>${it.k === 0 && it.o.t.m && it.o.t.m.length < 7 ? `<span class="daytag"> · ${dayLabel(it.o.t.m)}</span>` : ''}<span class="chops">${hopText}</span>${it.k === 0 && it.o.t.m && it.o.t.m.length < 7 ? `` : ''}</div>
     </div>
     <div class="right">
       <div class="dur">${durText(dur)}</div>

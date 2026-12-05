@@ -555,3 +555,7 @@ body[data-theme="light"] .trip2.lv3 .badge { color: #a03a28; }
 .trip2.lv3 .mid .hop { color: #ff9a8b; border-color: rgba(255, 154, 139, 0.45); background: rgba(255, 154, 139, 0.08); }
 :root[data-theme="light"] .trip2.lv1 .mid .hop,
 body[data-theme="light"] .trip2.lv1 .mid .hop { color: #1f6fa8; border-color: rgba(31, 111, 168, 0.4); }
+
+.trip2 .chain .daytag { color: var(--amber); }
+:root[data-theme="light"] .trip2 .chain .daytag,
+body[data-theme="light"] .trip2 .chain .daytag { color: #9a6100; }
