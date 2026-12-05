@@ -527,11 +527,11 @@ body[data-theme="light"] .trip2.lv3 .badge { color: #a03a28; }
   .trip2 .right {
     grid-area: right;
     display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 10px;
-    margin-top: 4px;
-    padding-top: 4px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    margin-top: 5px;
+    padding-top: 5px;
     border-top: 1px dashed var(--line);
     text-align: left;
   }
@@ -543,16 +543,8 @@ body[data-theme="light"] .trip2.lv3 .badge { color: #a03a28; }
   .trip2 .chain { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.5; }
   .trip2 .chain .chops { display: inline; color: var(--dim); }
   .trip2 .chain .chops:not(:empty)::before { content: "· "; opacity: 0.5; }
-  .trip2 .via {
-    margin-top: 0;
-    text-align: right;
-    flex: 1 1 auto;
-    min-width: 0;
-    font-size: 10.5px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
+  .trip2 .via { margin-top: 0; text-align: left; font-size: 11px; white-space: normal; }
+  .trip2:not(.lv0) .via { display: none; }
   .trip2 .dur { font-size: 14px; }
 }
 .tag.lv1b { color: var(--cyan); background: rgba(87, 201, 245, 0.1); border-color: rgba(87, 201, 245, 0.25); font-weight: 700; }
