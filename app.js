@@ -282,7 +282,9 @@ async function boot() {
 
   applyTheme();
   bindEvents();
+  bindTabs();
   readURL();
+  window.dispatchEvent(new CustomEvent('data-ready', { detail: d }));
   search();
 }
 
@@ -359,6 +361,32 @@ function dayLabel(m) {
   return m.map((d) => '周' + N[d - 1]).join(' ');
 }
 
+
+/* ---------- 视图切换：看一座城 / 看两座城 ---------- */
+function setTab(name) {
+  const tab = name === 'pair' ? 'pair' : 'city';
+  $('#view-city').hidden = tab !== 'city';
+  $('#view-pair').hidden = tab !== 'pair';
+  document.querySelectorAll('#tabbar .seg').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set('tab', tab);
+    history.replaceState(null, '', u);
+  } catch (e) { /* file:// 忽略 */ }
+  if (tab === 'pair') search();
+  window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+}
+
+function bindTabs() {
+  const bar = $('#tabbar');
+  if (!bar) return;
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tab]');
+    if (b) setTab(b.dataset.tab);
+  });
+  setTab(new URLSearchParams(location.search).get('tab'));
+}
+
 /* ---------- 事件 ---------- */
 function bindEvents() {
   const sync = () => {
@@ -411,11 +439,11 @@ function applyThemeTo(t) {
   if (t === 'light') {
     document.documentElement.dataset.theme = 'light';
     document.body.dataset.theme = 'light';
-    $('#themeBtn').textContent = '☀️ 白天';
+    $('#themeBtn').textContent = '🌙 夜间';
   } else {
     document.documentElement.removeAttribute('data-theme');
     document.body.removeAttribute('data-theme');
-    $('#themeBtn').textContent = '🌙 夜间';
+    $('#themeBtn').textContent = '☀️ 白天';
   }
 }
 

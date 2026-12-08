@@ -1,23 +1,27 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>车次罗盘 · 按时间窗查直达车次</title>
-    <meta name="description" content="给定始发地和目的地，用出发时间、到达时间两个窗口，筛出所有直达车次与换乘方案。" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>车次罗盘 · 两座城怎么走，一座城能去哪</title>
+    <meta name="description" content="按时间窗查直达与换乘方案；或选一座城市，看一晚上的火车能把你带到哪儿。" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="车次罗盘 · 按时间窗查直达车次" />
-    <meta property="og:description" content="给两座城市和两个时间窗，列出所有直达车次；没有直达的，给一次中转方案。" />
+    <meta property="og:title" content="车次罗盘 · 两座城怎么走，一座城能去哪" />
+    <meta property="og:description" content="15205 趟车、2807 座车站的全量时刻表，按时间窗筛直达与换乘，按城市看夜间可达范围。" />
     <meta property="og:url" content="https://et4f.github.io/train-compass/" />
     <meta property="og:image" content="https://et4f.github.io/train-compass/screenshot.png" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%AD%3C/text%3E%3C/svg%3E" />
     <script>
-      // 首屏前定主题，避免从深色闪一下再变浅
+      // 首屏前定主题：系统偏好优先，URL / 本地设置可覆盖
       (function () {
         try {
-          var t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('compass-theme');
-          if (t === 'light') document.documentElement.setAttribute('data-theme', 'light');
+          var q = new URLSearchParams(location.search).get('theme');
+          var s = localStorage.getItem('compass-theme');
+          var t = q || s || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+          document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
         } catch (e) {}
       })();
     </script>
@@ -25,55 +29,149 @@
   </head>
   <body>
     <div class="wrap">
-      <header class="top">
-        <div class="brand">
-          <div class="mark">🧭</div>
+      <header class="page-head">
+        <div class="head-row">
           <div>
             <h1>车次罗盘</h1>
-            <p class="sub">选好始发地和目的地，再给出发、到达各一个时间窗——列出所有对得上的直达车次。</p>
+            <p class="sub">两座城怎么走，一座城能去哪。同一份 12306 时刻表，两个问法。</p>
+            <p class="meta-line">时刻表 <b id="snapDate">—</b> · <b id="trainCount">—</b> 趟车 · <b id="cityCount">—</b> 座城市</p>
           </div>
+          <button class="plain-btn" id="themeBtn" type="button"></button>
         </div>
-        <div class="meta">
-          <div>时刻表日期 <b id="snapDate">—</b></div>
-          <div>收录 <b id="trainCount">—</b> 趟车 · <b id="cityCount">—</b> 座城市</div>
-          <button class="ghost" id="themeBtn" type="button">🌙 夜间</button>
+
+        <div class="segmented" id="tabbar" role="tablist">
+          <button class="seg on" type="button" data-tab="city" role="tab">看一座城</button>
+          <button class="seg" type="button" data-tab="pair" role="tab">看两座城</button>
         </div>
       </header>
 
-      <section class="panel query">
-        <div class="qmain">
-          <div class="qrow">
-            <div class="field grow">
-              <span class="lbl">始发地</span>
-              <input id="fromCity" list="cityList" placeholder="北京" autocomplete="off" />
+      <!-- ================= 看一座城（夜宿火车） ================= -->
+      <section class="view" id="view-city">
+        <div class="wx" id="wxbar" hidden></div>
+
+        <div class="group">
+          <div class="group-head">
+            <span>查询</span>
+          </div>
+          <div class="group-body">
+            <div class="segmented small" id="cityMode" role="tablist">
+              <button class="seg on" type="button" data-m="from">从这儿出发</button>
+              <button class="seg" type="button" data-m="to">到这儿来</button>
             </div>
-            <button class="swap" id="swapBtn" type="button" title="对调">⇄</button>
-            <div class="field grow">
-              <span class="lbl">目的地</span>
-              <input id="toCity" list="cityList" placeholder="上海" autocomplete="off" />
+
+            <div class="field">
+              <label class="f-label" for="rCity">城市</label>
+              <input id="rCity" type="text" spellcheck="false" autocomplete="off" placeholder="上海 / 北京 / 成都" />
+              <div class="suggest" id="rSuggest" hidden></div>
+            </div>
+            <div class="chips hot" id="rHot"></div>
+
+            <div class="row-2">
+              <div class="field">
+                <label class="f-label" for="rDay">出行日期</label>
+                <select id="rDay" class="sel"></select>
+              </div>
+              <div class="field">
+                <label class="f-label" for="rMaxDur">最长车上时间</label>
+                <select id="rMaxDur" class="sel">
+                  <option value="10">10 小时以内</option>
+                  <option value="13">13 小时以内</option>
+                  <option value="16" selected>16 小时以内</option>
+                  <option value="20">20 小时以内</option>
+                  <option value="28">28 小时以内</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="row-2">
+              <div class="field">
+                <span class="f-label">发车时段</span>
+                <div class="range">
+                  <input type="time" id="rDepFrom" value="18:00" />
+                  <span class="dash">–</span>
+                  <input type="time" id="rDepTo" value="23:59" />
+                </div>
+              </div>
+              <div class="field">
+                <span class="f-label">抵达时段</span>
+                <div class="range">
+                  <input type="time" id="rArrFrom" value="05:00" />
+                  <span class="dash">–</span>
+                  <input type="time" id="rArrTo" value="10:00" />
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <span class="f-label">车次类型</span>
+              <div class="chips" id="rTypes"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sumline">
+          <div class="sum-main">
+            <span class="sum-n" id="rSumN">–</span>
+            <span class="sum-t" id="rSumT">个城市</span>
+          </div>
+          <select id="rSort" class="sel compact">
+            <option value="score">按夜宿指数</option>
+            <option value="dur">按车上时间</option>
+            <option value="dep">按发车时间</option>
+            <option value="city">按城市名</option>
+          </select>
+        </div>
+
+        <div class="group map-group">
+          <div class="group-body tight">
+            <svg id="rMap" viewBox="220 0 1150 1200" preserveAspectRatio="xMidYMid slice" role="img" aria-label="夜宿路线图，底图为自然资源部标准地图 GS(2016)1614"></svg>
+          </div>
+          <div class="group-foot">
+            <span id="rMapHint">连线：出发城市 → 目的地</span>
+            <span>底图 自然资源部标准地图 · GS(2016)1614</span>
+          </div>
+        </div>
+
+        <div class="list" id="rList"></div>
+      </section>
+
+      <!-- ================= 看两座城（车次罗盘） ================= -->
+      <section class="view" id="view-pair" hidden>
+        <div class="group">
+          <div class="group-head"><span>行程</span></div>
+          <div class="group-body">
+            <div class="field">
+              <label class="f-label" for="fromCity">始发地</label>
+              <input id="fromCity" type="text" list="cityList" placeholder="北京" autocomplete="off" />
+            </div>
+            <button class="swap-btn" id="swapBtn" type="button">对调 始发地 ↔ 目的地</button>
+            <div class="field">
+              <label class="f-label" for="toCity">目的地</label>
+              <input id="toCity" type="text" list="cityList" placeholder="上海" autocomplete="off" />
             </div>
             <datalist id="cityList"></datalist>
-          </div>
 
-          <div class="qrow qtimes">
-            <div class="field">
-              <span class="lbl">出发时间</span>
-              <div class="range">
-                <input type="time" id="depFrom" value="00:00" />
-                <span class="dash">–</span>
-                <input type="time" id="depTo" value="23:59" />
+            <div class="row-2">
+              <div class="field">
+                <span class="f-label">出发时间</span>
+                <div class="range">
+                  <input type="time" id="depFrom" value="00:00" />
+                  <span class="dash">–</span>
+                  <input type="time" id="depTo" value="23:59" />
+                </div>
+              </div>
+              <div class="field">
+                <span class="f-label">到达时间</span>
+                <div class="range">
+                  <input type="time" id="arrFrom" value="00:00" />
+                  <span class="dash">–</span>
+                  <input type="time" id="arrTo" value="23:59" />
+                </div>
               </div>
             </div>
+
             <div class="field">
-              <span class="lbl">到达时间</span>
-              <div class="range">
-                <input type="time" id="arrFrom" value="00:00" />
-                <span class="dash">–</span>
-                <input type="time" id="arrTo" value="23:59" />
-              </div>
-            </div>
-            <div class="field qsort">
-              <span class="lbl">排序</span>
+              <label class="f-label" for="sort">排序</label>
               <select id="sort" class="sel">
                 <option value="dep">发车最早</option>
                 <option value="arr">到达最早</option>
@@ -81,78 +179,69 @@
                 <option value="tr">换乘最少</option>
               </select>
             </div>
-          </div>
 
-          <p class="hint" id="hint">时间窗可以跨零点，出发设 22:00–02:00 也算。城市名、车站名都能填。</p>
+            <div class="field">
+              <span class="f-label">车次</span>
+              <div class="chips" id="typeChips"></div>
+            </div>
+            <div class="field">
+              <span class="f-label">星期</span>
+              <div class="chips" id="dayChips">
+                <button class="chip on" type="button" data-d="0">全部</button>
+                <button class="chip" type="button" data-d="1">一</button>
+                <button class="chip" type="button" data-d="2">二</button>
+                <button class="chip" type="button" data-d="3">三</button>
+                <button class="chip" type="button" data-d="4">四</button>
+                <button class="chip" type="button" data-d="5">五</button>
+                <button class="chip" type="button" data-d="6">六</button>
+                <button class="chip" type="button" data-d="7">日</button>
+              </div>
+            </div>
+            <div class="field">
+              <span class="f-label">换乘</span>
+              <div class="chips" id="trChips">
+                <button class="chip mini" type="button" data-tr="all">全选</button>
+                <button class="chip on" type="button" data-tr="0">直达</button>
+                <button class="chip on" type="button" data-tr="1">换 1 次</button>
+                <button class="chip" type="button" data-tr="2">换 2 次</button>
+                <button class="chip" type="button" data-tr="3">换 3 次</button>
+              </div>
+            </div>
+            <p class="f-hint">时间窗可以跨零点，出发设 22:00–02:00 也算。城市名、车站名都能填。</p>
+          </div>
         </div>
 
-        <aside class="qside">
-          <div class="fgroup">
-            <span class="flbl">车次</span>
-            <div class="chips" id="typeChips"></div>
-          </div>
-          <div class="fgroup">
-            <span class="flbl">星期</span>
-            <div class="chips" id="dayChips">
-              <button class="chip on" type="button" data-d="0">全部</button>
-              <button class="chip" type="button" data-d="1">一</button>
-              <button class="chip" type="button" data-d="2">二</button>
-              <button class="chip" type="button" data-d="3">三</button>
-              <button class="chip" type="button" data-d="4">四</button>
-              <button class="chip" type="button" data-d="5">五</button>
-              <button class="chip" type="button" data-d="6">六</button>
-              <button class="chip" type="button" data-d="7">日</button>
-            </div>
-            <span class="fnote" id="dayHint"></span>
-          </div>
-          <div class="fgroup">
-            <span class="flbl">换乘</span>
-            <div class="chips" id="trChips">
-              <button class="chip mini" type="button" data-tr="all">全选</button>
-              <button class="chip on" type="button" data-tr="0">直达</button>
-              <button class="chip on" type="button" data-tr="1">换 1 次</button>
-              <button class="chip" type="button" data-tr="2">换 2 次</button>
-              <button class="chip" type="button" data-tr="3">换 3 次</button>
-            </div>
-            <span class="fnote" id="trHint"></span>
-          </div>
-        </aside>
-      </section>
-
-      <section class="result">
         <div class="sumline">
-          <div><b id="sumN">0</b> <span id="sumT">趟直达车次</span></div>
-          <div class="sumtip" id="sumTip"></div>
+          <div class="sum-main">
+            <span class="sum-n" id="sumN">0</span>
+            <span class="sum-t" id="sumT">趟直达车次</span>
+          </div>
+          <div class="sum-tip" id="sumTip"></div>
         </div>
+
         <div id="list"></div>
       </section>
 
-      <footer class="notes">
-        <div>
-          <b>怎么用</b>：填始发地、目的地，再按需要收窄两个时间窗，留空即全天。
-          城市名和车站名都能填——填「北京」会把北京、北京西、北京南、北京丰台一起找，填「北京南」就只查这一个站。
-        </div>
-        <div>
-          <b>数据</b>：来自 12306 公开时刻表，每天更新一次，为运行图计划时刻。
-          覆盖高速动车组（G）、动集（D）、城际（C）、市郊（S）、普速（Z/N/V）与旅游（Y），白天夜间都在。
-        </div>
-        <div>
-          <b>开行日</b>：<b id="dayStat">—</b>选「星期」即可筛掉那天不开的车。
-        </div>
-        <div>
-          <b>换乘</b>：只算中转一次的方案，同站换乘至少留 20 分钟、同城换站至少留 60 分钟，
-          等车超过 6 小时的不列；第一程能直达、或第二程本来就经过起点的绕路方案会被剔掉。
-          所有能中转的城市都列成按钮，点一下只看该城市出发的方案。
-        </div>
-        <div>
-          <b>没有票价</b>：票价按区间算、按车次浮动，得现查才有准确值，这一版不提供。
-        </div>
-        <div>
-          <b>声明</b>：与 12306 无关联，不提供购票、余票查询，仅作出行参考。
+      <footer class="notes" id="notes">
+        <div class="group">
+          <div class="group-head"><span>说明</span></div>
+          <div class="group-body tight">
+            <div class="note"><b>怎么用</b>填始发地、目的地，再按需要收窄两个时间窗，留空即全天。城市名和车站名都能填——填「北京」会把北京、北京西、北京南、北京丰台一起找，填「北京南」就只查这一个站。</div>
+            <div class="note"><b>换乘</b>同站至少留 20 分钟、同城换站至少留 60 分钟，等车超过 6 小时的不列。换 1 次是全枚举、一条不丢；换 2 / 3 次是多轮标签搜索，快，但不保证全局最优。</div>
+            <div class="note"><b>夜宿</b>发车在傍晚区间、到达在清晨区间、且跨过零点才算「在车上睡一晚」。夜宿指数＝发车时间 34% ＋ 抵达时间 40% ＋ 车上时长 26%。</div>
+            <div class="note"><b>数据</b>来自 12306 公开时刻表，每天更新一次，为运行图计划时刻。覆盖高速（G）、动集（D）、城际（C）、市郊（S）、普速（Z/N/V）与旅游（Y）。</div>
+            <div class="note"><b>没有票价</b>票价按区间算、按车次浮动，得现查才有准确值，这一版不提供。</div>
+            <div class="note"><b>声明</b>与 12306 无关联，不提供购票、余票查询，仅作出行参考。</div>
+          </div>
+          <div class="group-foot">
+            <span>数据 12306 公开时刻表 · 每日更新</span>
+            <span>AI 辅助开发 dsv4.1flash</span>
+          </div>
         </div>
       </footer>
     </div>
     <script src="search.js"></script>
+    <script src="radar.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
