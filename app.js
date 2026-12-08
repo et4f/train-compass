@@ -611,7 +611,7 @@ function search() {
     return;
   }
 
-  parts.push(`<div id="listHead"></div>`);
+  parts.push(`<div id="listHead" class="list"></div>`);
   list.innerHTML = parts.join('');
   paintItems();
   writeURL();
