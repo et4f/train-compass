@@ -47,7 +47,7 @@
         if (!inf) continue;
         let a = cityDep.get(inf[1]);
         if (!a) cityDep.set(inf[1], (a = []));
-        a.push({ ti, si, t: s2[si][2], code: s2[si][0] });
+        a.push({ ti, si, t: lm(s2[si][2]), code: s2[si][0] });
       }
     }
     for (const a of cityDep.values()) a.sort((x, y) => x.t - y.t);
