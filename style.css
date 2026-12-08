@@ -217,8 +217,10 @@ h1 {
 
 /* 分组标题在卡片外（iOS inset grouped 的做法） */
 .group > .group-head {
-  margin: 0 -16px;
-  padding: 0 16px 6px;
+  /* 标题在卡片内部：卡片是 overflow:hidden + 圆角，
+     负外边距会被裁掉，这里改为正常内边距 */
+  margin: 0;
+  padding: 14px 16px 6px;
   color: var(--label-2);
 }
 
