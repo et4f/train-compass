@@ -636,7 +636,7 @@ function search() {
     parts.push(
       `<div class="chips hubs" id="hubChips">` +
         `<button class="chip${hubFilterCity ? '' : ' on'}" type="button" data-hub="">全部</button>` +
-        (hubFilterCity ? hubs.filter((h) => h.city === hubFilterCity) : hubs)
+        hubs
           .map(
             (h) =>
               `<button class="chip${h.city === hubFilterCity ? ' on' : ''}" type="button" data-hub="${h.city}" title="${h.n} 个方案，最快 ${durText(h.best)}">${h.city}</button>`
