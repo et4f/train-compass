@@ -831,7 +831,11 @@ function multiTransfer(PA, PB, arrLimit) {
 let deepSeq = 0;
 function kickDeep(PA, PB, baseArr, want2, want3, paintSum) {
   const seq = ++deepSeq;
-  setTimeout(() => {
+  // 先给可见反馈，再让出两帧确保它真的画出来，最后才跑重活
+  const tip = document.getElementById('sumTip');
+  const prevTip = tip ? tip.textContent : '';
+  if (tip) tip.textContent = '正在算换 2 / 3 次…';
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => {
     if (seq !== deepSeq) return;
     let multi = null;
     try {
@@ -857,7 +861,8 @@ function kickDeep(PA, PB, baseArr, want2, want3, paintSum) {
     let best = Infinity;
     for (const it of state._items) if (it.dur < best) best = it.dur;
     if (paintSum) paintSum(best, { t2: false, t3: false }, n2, n3);
-  }, 16);
+    if (tip && tip.textContent === '正在算换 2 / 3 次…') tip.textContent = prevTip;
+  }, 16)));
 }
 
 
