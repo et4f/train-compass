@@ -387,7 +387,7 @@ input[type="time"]:focus,
 .sum-tip { font-size: 13px; color: var(--label-3); text-align: right; }
 
 /* --------------------------------------------------------------- 列表 */
-.list { display: flex; flex-direction: column; gap: 8px; }
+.list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 
 /* 行程卡片（车次罗盘） */
 .trip2 {
@@ -616,13 +616,17 @@ input[type="time"]:focus,
 .wx-side b { display: block; font-size: 16px; color: var(--label); font-weight: 600; }
 
 /* --------------------------------------------------------- 地图 */
+.map-group { background: #eef3f7; }
 .map-group .group-body { padding: 0; }
+.map-group .group-foot { border-top-color: rgba(60, 60, 67, 0.16); color: #66727d; }
 
 #rMap {
   display: block;
   width: 100%;
+  max-width: 540px;
+  margin: 0 auto;
   height: auto;
-  aspect-ratio: 1150 / 760;
+  aspect-ratio: 1150 / 1200;
   background: #eef3f7;
 }
 
@@ -744,7 +748,7 @@ body.offline .wx { display: none; }
   .wx { grid-template-columns: auto minmax(0, 1fr); }
   .wx-side { grid-column: 1 / -1; text-align: left; display: flex; gap: 16px; }
   .wx-side b { display: inline; }
-  #rMap { aspect-ratio: 1000 / 860; }
+  #rMap { max-width: none; aspect-ratio: 1150 / 1200; }
   .sumline { flex-direction: column; align-items: flex-start; gap: 10px; }
   .sum-t { font-size: 14px; }
   .group-foot { flex-direction: column; gap: 4px; }
