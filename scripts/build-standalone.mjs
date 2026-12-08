@@ -9,23 +9,37 @@ const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const html = read('index.html');
 const css = read('style.css');
 const js = read('app.js');
+const radar = read('radar.js');
+const search = read('search.js');
 const data = read('data/app.json');
+
+// 底图直接内联成 data URI，单文件版才不会缺图
+const fontUris = {};
+for (const w of ['oppo-400', 'oppo-700']) {
+  fontUris[`assets/fonts/${w}.woff2`] =
+    `data:font/woff2;base64,${fs.readFileSync(path.join(root, `assets/fonts/${w}.woff2`)).toString('base64')}`;
+}
+function inlineFonts(text) {
+  let out = text;
+  for (const [file, uri] of Object.entries(fontUris)) out = out.split(file).join(uri);
+  return out;
+}
+const mapPng = fs.readFileSync(path.join(root, 'assets/china-standard-map.png')).toString('base64');
+const mapUri = `data:image/png;base64,${mapPng}`;
 
 // 内联进 <script> 时，只要不出现 </script 就安全
 const safeJson = data.replace(/<\//g, '<\\/');
 
-let out = html.replace(
-  '<b>声明</b>：与 12306 无关联',
-  '<b>声明</b>：本文件是离线单文件版，时刻表已经打包在文件里，不需要联网，也不会再更新。与 12306 无关联'
-)
-  .replace(
-    /<link rel="stylesheet" href="style\.css" \/>/,
-    `<style>\n${css}\n</style>`
-  )
-  .replace(
-    /<script src="app\.js"><\/script>/,
-    `<script>window.__NIGHT_DATA__ = ${safeJson};</script>\n<script>\n${js}\n</script>`
-  );
+let out = html
+  .replace('<b>声明</b>与 12306 无关联', '<b>声明</b>这是离线单文件版，时刻表已打包在文件里，不联网、不更新。与 12306 无关联')
+  .replace('</head>', '<style>' + inlineFonts(css) + '</style>\n</head>')
+  .replace('<body>', '<body class="offline">')
+  .replace('<script src="search.js"></script>', `<script>\n${search}\n</script>`)
+  .replace('<script src="radar.js"></script>', `<script>\n${radar.split('assets/china-standard-map.png').join(mapUri)}\n</script>`)
+  .replace('<script src="app.js"></script>', `<script>window.__NIGHT_DATA__ = ${safeJson};</script>\n<script>\n${js}\n</script>`);
+
+// 去掉原本的外链样式与脚本引用
+out = out.replace(/<link rel="stylesheet" href="style\.css" \/>/, '');
 
 const distDir = path.join(root, 'dist');
 fs.mkdirSync(distDir, { recursive: true });
