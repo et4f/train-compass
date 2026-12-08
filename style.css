@@ -818,3 +818,45 @@ body.offline .wx { display: none; }
   .note { grid-template-columns: 60px minmax(0, 1fr); gap: 0 8px; }
   .wx-inline { margin-left: 0; display: block; margin-top: 4px; }
 }
+
+/* 车次号放在箭头下面 */
+.seg {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  margin: 0 3px;
+  line-height: 1;
+  vertical-align: middle;
+}
+.seg i { font-style: normal; font-size: 13px; color: var(--label-3); }
+.seg em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+}
+.trip2 .times { flex-wrap: wrap; row-gap: 4px; }
+
+/* 深色模式下压暗官方底图 */
+#rMap image { filter: brightness(0.55) saturate(0.7) contrast(1.1); }
+:root[data-theme="light"] #rMap image,
+body[data-theme="light"] #rMap image { filter: none; }
+
+/* 地图卡片底色跟随主题，避免深色下留白过亮 */
+.map-group { background: #22262b; }
+:root[data-theme="light"] .map-group,
+body[data-theme="light"] .map-group { background: #eef3f7; }
+
+/* 手机端：徽章顶对齐，压缩时刻与车次号，减少折行 */
+@media (max-width: 620px) {
+  .trip2 .badge { align-self: start; margin-top: 2px; }
+  .trip2 .times b { font-size: 18px; }
+  .trip2 .times .sn { font-size: 11px; }
+  .trip2 .mid .hop, .trip2 .hop { font-size: 10.5px; padding: 1px 6px; }
+  .seg { margin: 0 1px; }
+  .seg i { font-size: 11px; }
+  .seg em { font-size: 9px; }
+}

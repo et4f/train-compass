@@ -686,23 +686,22 @@ function renderTrip(it) {
   const label = it.k === 0 ? '直达' : `换 ${it.k} 次`;
   const cars = legs.map((g) => g.train.c).join(' + ');
   const foot = cities.length ? `经 ${cities.join(' · ')}` : extra;
-  const pills = hops
-    .map((h) => `<span class="hop" title="${h.name} 等 ${durText(h.wait)}">${h.name}<em>等 ${durText(h.wait)}</em></span>`)
-    .join('<i class="arw">→</i>');
-  const hopHtml = hops.length
-    ? `<i class="arw">→</i><span class="mid">${pills}</span><i class="arw">→</i>`
-    : `<i class="arw">→</i>`;
-  const hopText = hops.map((h) => `${h.name} 等 ${durText(h.wait)}`).join(' · ');
+  // 每一段「箭头上是方向，箭头下车次号」，换乘站作为胶囊夹在两段之间
+  let flow = `<b>${hm(dep % 1440)}</b><span class="sn">${st(legs[0].boardCode)}</span>`;
+  legs.forEach((g, i) => {
+    flow += `<span class="seg" title="${g.train.c}"><i>→</i><em>${g.train.c}</em></span>`;
+    if (i < hops.length) {
+      const h = hops[i];
+      flow += `<span class="hop">${h.name}<em>等 ${durText(h.wait)}</em></span>`;
+    }
+  });
+  flow += `<b>${hm(arr % 1440)}${arrDay ? `<small>+${arrDay}</small>` : ''}</b><span class="sn">${st(legs[legs.length - 1].alightCode)}</span>`;
 
   return `<article class="trip2 lv${it.k}">
     <div class="badge">${label}</div>
     <div class="body">
-      <div class="times">
-        <b>${hm(dep % 1440)}</b><span class="sn">${st(legs[0].boardCode)}</span>
-        ${hopHtml}
-        <b>${hm(arr % 1440)}${arrDay ? `<small>+${arrDay}</small>` : ''}</b><span class="sn">${st(legs[legs.length - 1].alightCode)}</span>
-      </div>
-      <div class="chain"><span class="cars">${cars}</span>${it.k === 0 && it.o.t.m && it.o.t.m.length < 7 ? `<span class="daytag"> · ${dayLabel(it.o.t.m)}</span>` : ''}<span class="chops">${hopText}</span>${it.k === 0 && it.o.t.m && it.o.t.m.length < 7 ? `` : ''}</div>
+      <div class="times">${flow}</div>
+      ${it.k === 0 && it.o.t.m && it.o.t.m.length < 7 ? `<div class="chain"><span class="daytag">${dayLabel(it.o.t.m)}</span></div>` : ''}
     </div>
     <div class="right">
       <div class="dur">${durText(dur)}</div>
