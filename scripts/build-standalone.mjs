@@ -34,12 +34,12 @@ let out = html
   .replace('<b>声明</b>与 12306 无关联', '<b>声明</b>这是离线单文件版，时刻表已打包在文件里，不联网、不更新。与 12306 无关联')
   .replace('</head>', '<style>' + inlineFonts(css) + '</style>\n</head>')
   .replace('<body>', '<body class="offline">')
-  .replace('<script src="search.js"></script>', `<script>\n${search}\n</script>`)
-  .replace('<script src="radar.js"></script>', `<script>\n${radar.split('assets/china-standard-map.png').join(mapUri)}\n</script>`)
-  .replace('<script src="app.js"></script>', `<script>window.__NIGHT_DATA__ = ${safeJson};</script>\n<script>\n${js}\n</script>`);
+  .replace(/<script src="search\.js(\?[^"]*)?"><\/script>/, `<script>\n${search}\n</script>`)
+  .replace(/<script src="radar\.js(\?[^"]*)?"><\/script>/, `<script>\n${radar.split('assets/china-standard-map.png').join(mapUri)}\n</script>`)
+  .replace(/<script src="app\.js(\?[^"]*)?"><\/script>/, `<script>window.__NIGHT_DATA__ = ${safeJson};</script>\n<script>\n${js}\n</script>`);
 
 // 去掉原本的外链样式与脚本引用
-out = out.replace(/<link rel="stylesheet" href="style\.css" \/>/, '');
+out = out.replace(/<link rel="stylesheet" href="style\.css(\?[^"]*)?" \/>/, '');
 
 const distDir = path.join(root, 'dist');
 fs.mkdirSync(distDir, { recursive: true });
