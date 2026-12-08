@@ -968,3 +968,15 @@ button:focus-visible,
   .group-body > * + * { margin-top: 14px; }
   .list { gap: 14px; }
 }
+
+/* 视图简介：说人话的两句话，跟着标签页切换 */
+.intro {
+  margin: 18px 2px 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--label-2);
+  max-width: 62ch;
+}
+@media (max-width: 620px) {
+  .intro { margin: 14px 0 0; font-size: 13px; }
+}
