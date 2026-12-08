@@ -860,3 +860,48 @@ body[data-theme="light"] .map-group { background: #eef3f7; }
   .seg i { font-size: 11px; }
   .seg em { font-size: 9px; }
 }
+
+/* ---- iOS 27 / Liquid Glass 对齐：间距、同心圆角、控件层分离 ---- */
+:root {
+  --r-card: 16px;
+  --r-pill: 999px;
+  --gap-card: 16px;
+}
+
+/* 内容卡片之间留出呼吸；列表不再是一条紧贴一条 */
+.list { gap: var(--gap-card); margin-top: 16px; }
+.trip2 {
+  padding: 16px 18px;
+  min-height: 84px;
+  border-radius: var(--r-card);
+  row-gap: 6px;
+}
+.trip2 .times { gap: 8px; }
+.trip2 .seg { margin: 0 4px; }
+
+/* 同心圆角：卡片 16 → 内部徽章 10 → 胶囊全圆 */
+.trip2 .badge { border-radius: 10px; padding: 5px 9px; }
+.trip2 .hop { border-radius: var(--r-pill); }
+
+/* 控件层：分段控件做成悬浮胶囊（玻璃只用在导航/控件上，不用于内容卡片） */
+.segmented {
+  border-radius: var(--r-pill);
+  padding: 3px;
+  background: color-mix(in srgb, var(--fill) 86%, transparent);
+  backdrop-filter: saturate(160%) blur(14px);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
+  box-shadow: inset 0 0 0 0.5px var(--sep), 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.segmented button { border-radius: var(--r-pill); }
+
+/* 触控目标不小于 44pt（手机端） */
+@media (max-width: 620px) {
+  .chip { min-height: 34px; padding: 6px 12px; font-size: 12.5px; }
+  .fgroup .chip { min-height: 32px; padding: 6px 10px; font-size: 12px; }
+  .fgroup .chips { gap: 6px; }
+  .trip2 { padding: 15px 16px; min-height: 88px; }
+  .list { gap: 14px; }
+}
+
+/* 结果标题与卡片之间也拉开 */
+.sumline { margin-bottom: 4px; }
