@@ -980,3 +980,8 @@ button:focus-visible,
 @media (max-width: 620px) {
   .intro { margin: 14px 0 0; font-size: 13px; }
 }
+
+/* 行程结果容器（#list）没有 .list 类，这里补上间距，之前卡片是零间距叠在一起的 */
+#list { display: flex; flex-direction: column; gap: 16px; }
+#list > .trip2 + .trip2 { margin-top: 0; }
+@media (max-width: 620px) { #list { gap: 14px; } }
