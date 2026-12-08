@@ -611,9 +611,12 @@ function search() {
     if (want1) bits.push(`换 1 次 ${counts.t1}`);
     if (want2) bits.push(`换 2 次 ${pending.t2 ? '…' : counts.t2}`);
     if (want3) bits.push(`换 3 次 ${pending.t3 ? '…' : counts.t3}`);
-    const total = (wantDirect ? counts.d : 0) + (want1 ? counts.t1 : 0) + counts.t2 + counts.t3;
+    let total = (wantDirect ? counts.d : 0) + (want1 ? counts.t1 : 0) + counts.t2 + counts.t3;
+    if (state.hub && typeof state._shown === 'number') total = state._shown;
     $('#sumN').textContent = total;
-    $('#sumT').textContent = `${bits.join(' · ')}　${base}${dayTag}`;
+    $('#sumT').textContent = state.hub
+      ? `仅经 ${state.hub} 中转　${base}${dayTag}`
+      : `${bits.join(' · ')}　${base}${dayTag}`;
     $('#sumTip').textContent = bestDur < Infinity ? `最快 ${durText(bestDur)}` : '';
   }
 
@@ -680,11 +683,37 @@ function search() {
 function paintItems() {
   const st = state._paint;
   if (!st) return;
-  const items = state._items.slice();
+  // 选中了中转城市时，只留经该城中转的方案（直达不经过它，一并去掉）
+  const hub = state.hub || '';
+  const hubPass = (it) => {
+    if (!hub) return true;
+    if (it.k === 1) return true; // 换 1 次已在取数时按城市过滤
+    if (it.k === 0) return false;
+    const legs = it.j && it.j.legs;
+    if (!legs) return false;
+    for (let i = 0; i < legs.length - 1; i++) {
+      const info = ST[legs[i].alightCode];
+      if (info && info[1] === hub) return true;
+    }
+    return false;
+  };
+  const items = state._items.filter(hubPass);
   if (state.sort === 'tr') items.sort((a, b) => a.k - b.k || a.dur - b.dur);
   else if (state.sort === 'dur') items.sort((a, b) => a.dur - b.dur || a.k - b.k);
   else if (state.sort === 'arr') items.sort((a, b) => a.arr - b.arr || a.k - b.k);
   else items.sort((a, b) => a.dep - b.dep || a.k - b.k);
+
+  // 选中中转城市时，汇总行改成「仅经 X 中转」，数字用筛选后的条数
+  state._shown = items.length;
+  if (hub) {
+    const nEl = document.getElementById('sumN');
+    if (nEl) nEl.textContent = items.length;
+    const tEl = document.getElementById('sumT');
+    if (tEl) {
+      const parts = tEl.textContent.split('\u3000');
+      if (parts.length > 1) tEl.textContent = `仅经 ${hub} 中转\u3000${parts.slice(1).join('\u3000')}`;
+    }
+  }
 
   const CAP = 60;
   const head = document.getElementById('listHead');
