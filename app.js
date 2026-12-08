@@ -187,7 +187,10 @@ function findTransfers(fromPlace, toPlace) {
       if (dep2 == null) continue;
       // 第二程自己就经过起点城，那第一程是同一条线的前半段，换乘纯属绕路
       const ff = firstFromIdx(t2);
-      if (ff >= 0 && ff < k2) continue;
+      if (ff >= 0 && ff < k2) {
+        // 只有当这趟车从出发城市的发车时刻本来就在时间窗内时，才算绕路
+        if (inRange(lm(t2.s[ff][2]), state.dep[0], state.dep[1])) continue;
+      }
       let wait = lm(dep2) - arrClock;
       if (wait < 0) wait += 1440;
       const minGap = t2.s[k2][0] === lg.arrCode ? MIN_SAME : MIN_DIFF;
