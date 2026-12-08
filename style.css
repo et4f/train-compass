@@ -785,3 +785,36 @@ body.offline .wx { display: none; }
   .plain-btn, .segmented, .chips { display: none; }
   body { background: #fff; color: #000; }
 }
+
+/* 结果标题里的出发地天气（紧凑） */
+.wx-inline {
+  margin-left: 10px;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--label-2);
+  white-space: nowrap;
+}
+.wx-inline b { color: var(--label); font-weight: 600; }
+.wx-inline .wx-ic { font-size: 13px; margin-right: 3px; }
+
+/* 城市卡里的目的地天气 */
+.rc-wx {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--label-2);
+  white-space: nowrap;
+}
+
+/* 说明区：标签独立成列，换行后与正文左缘对齐 */
+.note {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: 0 12px;
+  align-items: start;
+}
+.note b { margin-right: 0; }
+@media (max-width: 620px) {
+  .note { grid-template-columns: 60px minmax(0, 1fr); gap: 0 8px; }
+  .wx-inline { margin-left: 0; display: block; margin-top: 4px; }
+}

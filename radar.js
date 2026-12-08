@@ -177,8 +177,7 @@
     renderList(groups, fromMode);
     drawMap(groups, fromMode);
 
-    const target = fromMode ? (R.picked || (groups[0] && groups[0].city)) : city;
-    if (target) refreshWeather(target, fromMode ? '到达地' : '目的地');
+    refreshBar(R.city, '出发地');
   }
 
   /* ---------------- 列表 ---------------- */
@@ -212,6 +211,7 @@
           <div class="rc-top">
             <span class="rc-city">${esc(g.city)}</span>
             <span class="rc-n">${g.trains.length} 趟</span>
+            <span class="rc-wx" data-wx="${esc(g.city)}" hidden></span>
           </div>
           <div class="rc-sub">${esc(g.best.fromSt)} → ${esc(g.best.toSt)} · 最快 ${durText(g.best.dur)}</div>
           <div class="rc-score">${g.best.score}<small>${labelOf(g.best.score)}</small></div>
@@ -327,7 +327,6 @@
     svg.querySelectorAll('.dot').forEach((p) => p.classList.toggle('hot', !!city && p.dataset.city === city));
   }
 
-  /* ---------------- 天气（wttr.in，无需 key） ---------------- */
   const WX = { key: 'compass-wx', ttl: 30 * 60 * 1000 };
 
   const WX_ZH = [
@@ -347,56 +346,66 @@
     return en || '';
   };
 
-  async function refreshWeather(city, role) {
-    const bar = $('#wxbar');
+  async function getWx(city) {
     const geo = R.data && R.data.geo && R.data.geo[city];
-    if (!bar || !geo) return;
-    bar.hidden = false;
-    bar.innerHTML = `<div class="wx-ic">🛰️</div><div class="wx-main"><div class="wx-temp">—</div><div class="wx-desc">${esc(city)} · ${role} · 正在取天气</div></div>`;
-
-    let data = null;
+    if (!geo) return null;
+    const ck = `${WX.key}:${city}`;
     try {
-      const ck = `${WX.key}:${city}`;
-      const raw = sessionStorage.getItem(ck);
-      if (raw) {
-        const o = JSON.parse(raw);
-        if (Date.now() - o.t < WX.ttl) data = o.d;
-      }
-      if (!data) {
-        const u = `https://wttr.in/${geo[1].toFixed(3)},${geo[0].toFixed(3)}?format=j1&lang=zh-cn`;
-        const r = await fetch(u, { signal: AbortSignal.timeout(12000) });
-        if (r.ok) {
-          data = await r.json();
-          sessionStorage.setItem(ck, JSON.stringify({ t: Date.now(), d: data }));
-        }
-      }
+      const o = JSON.parse(sessionStorage.getItem(ck) || 'null');
+      if (o && Date.now() - o.t < WX.ttl) return o.d;
+    } catch (e) {}
+    try {
+      const r = await fetch(
+        `https://wttr.in/${geo[1].toFixed(3)},${geo[0].toFixed(3)}?format=j1&lang=zh-cn`,
+        { signal: AbortSignal.timeout(9000) }
+      );
+      if (!r.ok) throw 0;
+      const data = await r.json();
+      try {
+        sessionStorage.setItem(ck, JSON.stringify({ t: Date.now(), d: data }));
+      } catch (e) {}
+      return data;
     } catch (e) {
-      /* 网络不通就静默降级 */
+      return null;
     }
-
-    if (!data || !data.current_condition || !data.current_condition[0]) {
-      bar.innerHTML = `<div class="wx-ic">🌫️</div><div class="wx-main"><div class="wx-temp">—</div><div class="wx-desc">${esc(city)} · ${role} · 天气暂时取不到</div></div>`;
-      return;
-    }
-
-    const cur = data.current_condition[0];
-    const rawDesc = (cur.lang_zh && cur.lang_zh[0] && cur.lang_zh[0].value) || (cur.weatherDesc && cur.weatherDesc[0].value) || '';
-    const desc = /[\u4e00-\u9fa5]/.test(rawDesc) ? rawDesc : wxZh(rawDesc);
-    const feels = cur.FeelsLikeC;
-    const day = data.weather && data.weather[0];
-    const low = day && day.mintempC;
-    const high = day && day.maxtempC;
-    bar.innerHTML = `<div class="wx-ic">${Number(cur.temp_C) >= 25 ? '☀️' : Number(cur.temp_C) <= 5 ? '❄️' : '⛅'}</div>
-      <div class="wx-main">
-        <div class="wx-temp">${esc(cur.temp_C)}°</div>
-        <div class="wx-desc">${esc(city)} · ${role} · ${esc(desc)}${feels ? ` · 体感 ${esc(feels)}°` : ''}</div>
-      </div>
-      <div class="wx-side">
-        <span>今天 <b>${esc(low)}°~${esc(high)}°</b></span>
-        <span>数据 wttr.in</span>
-      </div>`;
   }
 
+  const wxInfo = (data) => {
+    const cur = data && data.current_condition && data.current_condition[0];
+    if (!cur) return null;
+    const rawDesc =
+      (cur.lang_zh && cur.lang_zh[0] && cur.lang_zh[0].value) ||
+      (cur.weatherDesc && cur.weatherDesc[0].value) ||
+      '';
+    const desc = /[\u4e00-\u9fa5]/.test(rawDesc) ? rawDesc : wxZh(rawDesc);
+    const t = Number(cur.temp_C);
+    const ic = t >= 25 ? '☀️' : t <= 5 ? '❄️' : '⛅';
+    return { t, desc, ic };
+  };
+
+  let barSeq = 0;
+  async function refreshBar(city, role) {
+    const bar = $('#wxbar');
+    if (!bar || !city) return;
+    const seq = ++barSeq;
+    bar.hidden = false;
+    bar.innerHTML = `<span class="wx-ic">🛰️</span>${esc(city)} · ${role} · 正在取天气`;
+    const w = wxInfo(await getWx(city));
+    if (seq !== barSeq) return;
+    bar.innerHTML = w
+      ? `<span class="wx-ic">${w.ic}</span>${esc(city)} · ${role} · <b>${esc(w.t)}°</b> ${esc(w.desc)}`
+      : `<span class="wx-ic">🌫️</span>${esc(city)} · ${role} · 天气暂时取不到`;
+  }
+
+  async function paintCardWx(card) {
+    const city = card.dataset.city;
+    const slot = card.querySelector('.rc-wx');
+    if (!slot) return;
+    slot.hidden = false;
+    slot.textContent = '取天气…';
+    const w = wxInfo(await getWx(city));
+    slot.textContent = w ? `${w.ic} ${w.t}° ${w.desc}` : '天气取不到';
+  }
   /* ---------------- 城市输入与建议 ---------------- */
   function showSuggest(q) {
     const box = $('#rSuggest');
@@ -545,7 +554,7 @@
       R.picked = card.dataset.city;
       $('#rList').querySelectorAll('.rcard').forEach((c) => c.classList.toggle('hot', c === card));
       highlight(card.dataset.city);
-      refreshWeather(card.dataset.city, R.mode === 'from' ? '到达地' : '目的地');
+      paintCardWx(card);
     });
   }
 
