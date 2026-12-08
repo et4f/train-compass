@@ -25,7 +25,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="style.css?v=12082245" />
+    <link rel="stylesheet" href="style.css?v=12082323" />
   </head>
   <body>
     <div class="wrap">
@@ -36,7 +36,14 @@
             <p class="sub">两座城怎么走，一座城能去哪。同一份 12306 时刻表，两个问法。</p>
             <p class="meta-line">时刻表 <b id="snapDate">—</b> · <b id="trainCount">—</b> 趟车 · <b id="cityCount">—</b> 座城市</p>
           </div>
-          <button class="plain-btn" id="themeBtn" type="button"></button>
+          <div class="head-tools">
+            <label class="tq">
+              <span class="tq-ico">🔍</span>
+              <input id="trainQuery" type="search" inputmode="text" autocomplete="off"
+                     placeholder="车次号" aria-label="按车次号查经停" />
+            </label>
+            <button class="plain-btn" id="themeBtn" type="button"></button>
+          </div>
         </div>
 
         <div class="segmented" id="tabbar" role="tablist">
@@ -247,9 +254,27 @@
         </div>
       </footer>
     </div>
+    <div class="tmodal" id="trainModal" hidden>
+      <div class="tm-mask" data-close></div>
+      <div class="tm-panel" role="dialog" aria-modal="true" aria-labelledby="tmTitle">
+        <div class="tm-head">
+          <div>
+            <b id="tmTitle">—</b>
+            <span class="tag" id="tmType">—</span>
+          </div>
+          <button class="tm-x" type="button" data-close aria-label="关闭">✕</button>
+        </div>
+        <div class="tm-sub" id="tmRoute">—</div>
+        <ol class="tm-stops" id="tmStops"></ol>
+        <div class="tm-foot">
+          <span id="tmCount">—</span>
+          <span class="tm-hint">时刻为运行图计划时刻</span>
+        </div>
+      </div>
+    </div>
     <button class="totop" id="toTop" type="button" aria-label="回到顶部" hidden>↑</button>
-    <script src="search.js?v=12082245"></script>
-    <script src="radar.js?v=12082245"></script>
-    <script src="app.js?v=12082245"></script>
+    <script src="search.js?v=12082323"></script>
+    <script src="radar.js?v=12082323"></script>
+    <script src="app.js?v=12082323"></script>
   </body>
 </html>

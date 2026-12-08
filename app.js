@@ -284,6 +284,7 @@ async function boot() {
   bindEvents();
   bindTabs();
   bindToTop();
+  bindTrainDialog();
   readURL();
   window.dispatchEvent(new CustomEvent('data-ready', { detail: d }));
   search();
@@ -690,7 +691,7 @@ function renderTrip(it) {
   // 每一段「箭头上是方向，箭头下车次号」，换乘站作为胶囊夹在两段之间
   let flow = `<b>${hm(dep % 1440)}</b><span class="sn">${st(legs[0].boardCode)}</span>`;
   legs.forEach((g, i) => {
-    flow += `<span class="seg" title="${g.train.c}"><i>→</i><em>${g.train.c}</em></span>`;
+    flow += `<span class="seg" title="${g.train.c}"><i>→</i><em data-train="${g.train.c}">${g.train.c}</em></span>`;
     if (i < hops.length) {
       const h = hops[i];
       flow += `<span class="hop">${h.name}<em>等 ${durText(h.wait)}</em></span>`;
@@ -721,7 +722,7 @@ function card(o) {
   const term = (ST[s[s.length - 1][0]] || [s[s.length - 1][0]])[0];
   return `<article class="trip">
     <div class="head">
-      <span class="code">${t.c}</span>
+      <span class="code" data-train="${t.c}">${t.c}</span>
       <span class="tag">${TYPE_NAME[t.t] || t.t}</span>${
         dayLabel(t.m)
           ? `<span class="tag day" title="开行：${t.m.map((d) => '周' + '一二三四五六日'[d - 1]).join('、')}">${dayLabel(t.m)}</span>`
@@ -781,7 +782,7 @@ function legsCard(j) {
   }
   return `<article class="trip transfer">
     <div class="head">
-      <span class="code">${head}</span>
+      <span class="code" data-train="${head.split(" + ")[0]}">${head}</span>
       <span class="tag tr">经 ${cities.join(' · ')}</span>
       <span class="dur">共 ${durText(j.arr - j.start)}</span>
     </div>
@@ -847,7 +848,7 @@ function trCard(p) {
   const d1 = Math.floor(p.arr2 / 1440) - Math.floor(p.lg.dep1 / 1440);
   return `<article class="trip transfer">
     <div class="head">
-      <span class="code">${p.t1.c} + ${p.t2.c}</span>
+      <span class="code"><span data-train="${p.t1.c}">${p.t1.c}</span> + <span data-train="${p.t2.c}">${p.t2.c}</span></span>
       <span class="tag lv1b">换 1 次</span><span class="tag tr">经 ${p.city}</span>
       <span class="dur">共 ${durText(p.total)}</span>
     </div>
@@ -867,6 +868,94 @@ function trCard(p) {
       </div>
     </div>
   </article>`;
+}
+
+
+/* ---------- 车次详情 ---------- */
+const TYPE_FULL = { G: '高速动车组', D: '动集动车组', C: '城际动车组', S: '市郊列车', Z: '直达特快', T: '特快', K: '快速', N: '管内快速', V: '普速', Y: '旅游列车', X: '临时旅客' };
+
+let trainMap = null;
+function trainIndexOf() {
+  if (!trainMap) {
+    trainMap = new Map();
+    for (const t of DATA.trains) trainMap.set(String(t.c).toUpperCase(), t);
+  }
+  return trainMap;
+}
+function dayMark(min) {
+  const d = Math.floor(min / 1440);
+  return d > 0 ? `<em>+${d}</em>` : '';
+}
+function stopName(code) {
+  const s = ST[code];
+  return s ? s[0] : code;
+}
+
+function openTrain(raw) {
+  const key = String(raw || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (!key) return false;
+  const t = trainIndexOf().get(key);
+  if (!t) return false;
+  const modal = $('#trainModal');
+  $('#tmTitle').textContent = t.c;
+  $('#tmType').textContent = TYPE_FULL[t.t] || t.t || '—';
+  const first = t.s[0];
+  const last = t.s[t.s.length - 1];
+  $('#tmRoute').textContent =
+    `${stopName(first[0])} → ${stopName(last[0])} · 全程 ${durText(last[1] - first[2])} · 经停 ${t.s.length} 站`;
+  $('#tmCount').textContent = `共 ${t.s.length} 站`;
+  $('#tmStops').innerHTML = t.s
+    .map((st, i) => {
+      const [code, arr, dep] = st;
+      const isFirst = i === 0;
+      const isLast = i === t.s.length - 1;
+      const showArr = isFirst ? '—' : `${hm(arr)}${dayMark(arr)}`;
+      const showDep = isLast ? '—' : `${hm(dep)}${dayMark(dep)}`;
+      const stay = !isFirst && !isLast && dep > arr ? `<span class="stop">停 ${durText(dep - arr)}</span>` : '';
+      return `<li${i === 0 || isLast ? ' class="here"' : ''}>
+        <span class="n">${i + 1}</span>
+        <span class="s">${stopName(code)}</span>
+        <span class="t">${showArr}</span>
+        <span class="t">${showDep}${stay ? ' ' + stay : ''}</span>
+      </li>`;
+    })
+    .join('');
+  modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+  return true;
+}
+function closeTrain() {
+  const m = $('#trainModal');
+  if (!m || m.hidden) return;
+  m.hidden = true;
+  document.body.style.overflow = '';
+}
+function bindTrainDialog() {
+  const modal = $('#trainModal');
+  if (!modal) return;
+  modal.addEventListener('click', (e) => {
+    if (e.target.closest('[data-close]')) closeTrain();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeTrain();
+  });
+  // 全站任何带 data-train 的车次号都能点
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-train]');
+    if (!el) return;
+    const ok = openTrain(el.dataset.train);
+    if (!ok) return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  const q = $('#trainQuery');
+  if (q) {
+    const go = () => {
+      if (openTrain(q.value)) { q.value = ''; q.blur(); }
+      else { q.classList.add('bad'); setTimeout(() => q.classList.remove('bad'), 600); }
+    };
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  }
 }
 
 /* ---------- 回到顶部 ---------- */
