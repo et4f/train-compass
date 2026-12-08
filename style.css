@@ -809,15 +809,18 @@ body.offline .wx { display: none; }
 }
 
 /* 说明区：标签独立成列，换行后与正文左缘对齐 */
+.notes { padding: 0 16px; }
 .note {
   display: grid;
-  grid-template-columns: 68px minmax(0, 1fr);
-  gap: 0 12px;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 0 16px;
   align-items: start;
+  padding: 13px 0;
 }
 .note b { margin-right: 0; }
 @media (max-width: 620px) {
-  .note { grid-template-columns: 60px minmax(0, 1fr); gap: 0 8px; }
+  .notes { padding: 0 14px; }
+  .note { grid-template-columns: 64px minmax(0, 1fr); gap: 0 10px; }
   .wx-inline { margin-left: 0; display: block; margin-top: 4px; }
 }
 
@@ -935,4 +938,16 @@ body[data-theme="light"] .map-group { background: #eef3f7; }
 .totop[hidden] { display: none; }
 @media (max-width: 620px) {
   .totop { right: 14px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); width: 40px; height: 40px; }
+}
+
+
+/* 手机端点按：去掉系统默认的方框高亮，改用与圆角一致的焦点环 */
+html { -webkit-tap-highlight-color: transparent; }
+button, .chip, .seg, a, .rcard, .trip2, .totop { -webkit-tap-highlight-color: transparent; }
+button:focus { outline: none; }
+button:focus-visible,
+.chip:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+  border-radius: inherit;
 }
