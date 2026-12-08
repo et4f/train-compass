@@ -283,6 +283,7 @@ async function boot() {
   applyTheme();
   bindEvents();
   bindTabs();
+  bindToTop();
   readURL();
   window.dispatchEvent(new CustomEvent('data-ready', { detail: d }));
   search();
@@ -866,6 +867,32 @@ function trCard(p) {
       </div>
     </div>
   </article>`;
+}
+
+/* ---------- 回到顶部 ---------- */
+function bindToTop() {
+  const btn = $('#toTop');
+  if (!btn) return;
+  let tick = false;
+  const sync = () => {
+    tick = false;
+    btn.hidden = window.scrollY < 600;
+  };
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (!tick) {
+        tick = true;
+        requestAnimationFrame(sync);
+      }
+    },
+    { passive: true }
+  );
+  btn.addEventListener('click', () => {
+    const soft = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: soft ? 'auto' : 'smooth' });
+  });
+  sync();
 }
 
 /* ---------- URL 同步 ---------- */
