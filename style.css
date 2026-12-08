@@ -951,3 +951,20 @@ button:focus-visible,
   outline-offset: 2px;
   border-radius: inherit;
 }
+
+
+/* ---------------------------------------------------------------- 统一两个视图
+   卡片内边距、列表间距、表单行距用同一套数值，避免「一座城」和「两座城」看起来是两套系统 */
+.rcard, .trip2 { padding: 16px; }
+.list { gap: 16px; margin-top: 16px; }
+.group { margin-top: 18px; }
+.group-body { padding: 8px 16px 16px; }
+.group-body > * + * { margin-top: 16px; }
+.group-body > .group-foot, .group-body > .notes { margin-top: 18px; }
+.sumline { margin: 26px 0 10px; }
+@media (max-width: 620px) {
+  .rcard, .trip2 { padding: 15px 14px; }
+  .group-body { padding: 8px 14px 14px; }
+  .group-body > * + * { margin-top: 14px; }
+  .list { gap: 14px; }
+}
