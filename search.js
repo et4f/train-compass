@@ -170,7 +170,16 @@
         for (const [sc, L] of add) push(sc, L, bucket);
       }
 
-      const okTrip = (t) => (!types || types.has(t.t)) && (!day || !t.m || t.m.includes(day));
+      // 开行日按「上车日」算：始发日 + 该站累计天数，再折算回星期
+      const boardingDay = (minAbs) => {
+        const off = Math.floor((minAbs || 0) / 1440);
+        return (((day - 1 - off) % 7) + 7) % 7 + 1;
+      };
+      const okTrip = (t, boardMin) => {
+        if (types && !types.has(t.t)) return false;
+        if (!day || !t.m) return true;
+        return t.m.includes(boardMin == null ? day : boardingDay(boardMin));
+      };
 
       // ---- 第 1 轮：从起点站上车 ----
       const arrLimit = Number.isFinite(opt.arrLimit) ? opt.arrLimit : HORIZON;
@@ -179,7 +188,7 @@
       for (const fc of fromCodes) {
         eachDeparture(fc, 0, (e, absDep) => {
           const t = trains[e.ti];
-          if (!okTrip(t)) return;
+          if (!okTrip(t, t.s[e.si][2])) return;
           if (!inRange(lm(absDep), depWin[0], depWin[1])) return;
           const s = t.s;
           const seenCity = new Set();
@@ -212,7 +221,7 @@
               if (absDep - L.arr < needGap) return;
               if (absDep - L.arr > MAX_WAIT) return false;
               const t = trains[e.ti];
-              if (!okTrip(t)) return;
+              if (!okTrip(t, t.s[e.si][2])) return;
               if (L.prev && L.prev.trip === e.ti) return; // 同一趟车不算换乘
               const s2 = t.s;
               for (let k = e.si + 1; k < s2.length; k++) {

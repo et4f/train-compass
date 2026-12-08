@@ -123,7 +123,7 @@ function findTransfers(fromPlace, toPlace) {
     const si = packed & 255;
     const t = DATA.trains[ti];
     if (!state.types.has(t.t)) continue;
-    if (state.day && t.m && !t.m.includes(state.day)) continue;
+    if (!dayOk(t, t.s[si][2])) continue;
     const s = t.s;
     const dep = s[si][2];
     if (dep == null) continue;
@@ -182,7 +182,7 @@ function findTransfers(fromPlace, toPlace) {
       if (k2 >= tj) continue;
       const t2 = DATA.trains[ti2];
       if (!state.types.has(t2.t)) continue;
-      if (state.day && t2.m && !t2.m.includes(state.day)) continue;
+      if (!dayOk(t2, t2.s[k2][2])) continue;
       const dep2 = t2.s[k2][2];
       if (dep2 == null) continue;
       // 第二程自己就经过起点城，那第一程是同一条线的前半段，换乘纯属绕路
@@ -553,7 +553,6 @@ function search() {
   const out = [];
   for (const t of DATA.trains) {
     if (!state.types.has(t.t)) continue;
-    if (state.day && t.m && !t.m.includes(state.day)) continue;
     const s = t.s;
     let i = -1;
     for (let k = 0; k < s.length; k++) {
@@ -563,6 +562,7 @@ function search() {
       }
     }
     if (i < 0) continue;
+    if (!dayOk(t, s[i][2])) continue;
     let j = -1;
     for (let k = i + 1; k < s.length; k++) {
       if (B.has(s[k][0]) && s[k][1] != null) {
@@ -678,6 +678,15 @@ function search() {
   paintItems();
   writeURL();
   if (wantDeep) kickDeep(PA, PB, baseArr, want2, want3, paintSum);
+}
+
+/** 开行日判断：按上车日（始发日 + 停站累计天数）折算星期 */
+function dayOk(t, boardMin) {
+  if (!state.day || !t.m) return true;
+  if (boardMin == null) return t.m.includes(state.day);
+  const off = Math.floor(boardMin / 1440);
+  const wd = (((state.day - 1 - off) % 7) + 7) % 7 + 1;
+  return t.m.includes(wd);
 }
 
 function paintItems() {
