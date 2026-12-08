@@ -347,6 +347,8 @@
   };
 
   async function getWx(city) {
+    // 离线单文件版在页脚声明「不联网」，这里就不再请求天气
+    if (document.body.classList.contains('offline')) return null;
     const geo = R.data && R.data.geo && R.data.geo[city];
     if (!geo) return null;
     const ck = `${WX.key}:${city}`;
@@ -447,13 +449,18 @@
     const meta = R.data && R.data.meta;
     const base = meta && meta.baseDate ? Date.parse(`${meta.baseDate.slice(0, 4)}-${meta.baseDate.slice(4, 6)}-${meta.baseDate.slice(6, 8)}T00:00:00+08:00`) : Date.now();
     const WD = ['日', '一', '二', '三', '四', '五', '六'];
+    // 「今天」按真实当天算，不能拿数据起始日冒充
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
     const opts = [];
     for (let i = 0; i < 7; i++) {
       const d = new Date(base + i * 86400000);
       const md = `${d.getMonth() + 1}/${d.getDate()}`;
       const w = WD[d.getDay()];
       const dow = d.getDay() === 0 ? 7 : d.getDay();
-      opts.push(`<option value="${dow}">${i === 0 ? '今天 · ' : ''}${md} 周${w}</option>`);
+      const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+      const mark = key === todayKey ? '今天 · ' : '';
+      opts.push(`<option value="${dow}">${mark}${md} 周${w}</option>`);
     }
     sel.innerHTML = opts.join('');
     sel.value = String(R.day || 1);

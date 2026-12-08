@@ -272,14 +272,8 @@ async function boot() {
   names.sort((a, b) => a.localeCompare(b, 'zh'));
   dl.innerHTML = names.map((c) => `<option value="${c}"></option>`).join('');
 
-  const total = d.trains.length;
-  const daily = d.trains.filter((t) => !t.m).length;
-  const el = $('#dayStat');
-  if (el) {
-    el.textContent =
-      `${total} 趟里 ${daily} 趟每天开，${total - daily} 趟只在部分星期开（周末线、隔日车等）。`;
-  }
-
+  enhanceA11y();
+  watchA11y();
   applyTheme();
   bindEvents();
   bindTabs();
@@ -369,14 +363,19 @@ function setTab(name) {
   const tab = name === 'pair' ? 'pair' : 'city';
   $('#view-city').hidden = tab !== 'city';
   $('#view-pair').hidden = tab !== 'pair';
-  document.querySelectorAll('#tabbar .seg').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  document.querySelectorAll('#tabbar .seg').forEach((b) => {
+    const on = b.dataset.tab === tab;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.tabIndex = on ? 0 : -1;
+  });
   try {
     const u = new URL(location.href);
     u.searchParams.set('tab', tab);
     history.replaceState(null, '', u);
   } catch (e) { /* file:// 忽略 */ }
   if (tab === 'pair') search();
-  window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+  jumpTop();
 }
 
 function bindTabs() {
@@ -386,10 +385,44 @@ function bindTabs() {
     const b = e.target.closest('[data-tab]');
     if (b) setTab(b.dataset.tab);
   });
+  bar.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const btns = [...bar.querySelectorAll('[data-tab]')];
+    const i = btns.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    const next = btns[(i + (e.key === 'ArrowRight' ? 1 : btns.length - 1)) % btns.length];
+    setTab(next.dataset.tab);
+    next.focus();
+  });
   setTab(new URLSearchParams(location.search).get('tab'));
 }
 
 /* ---------- 事件 ---------- */
+/* 结果列表是动态渲染的，用观察器补语义 */
+function watchA11y() {
+  let queued = false;
+  const obs = new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      enhanceA11y();
+    });
+  });
+  obs.observe(document.body, { childList: true, subtree: true });
+}
+
+/* 把可点击的 div 补成可聚焦元素 */
+function enhanceA11y() {
+  document.querySelectorAll('.rcard, .rtrain, [data-train]').forEach((el) => {
+    if (el.dataset.a11y) return;
+    el.dataset.a11y = '1';
+    if (!el.hasAttribute('tabindex')) el.tabIndex = 0;
+    if (el.tagName !== 'BUTTON' && !el.hasAttribute('role')) el.setAttribute('role', 'button');
+  });
+}
+
 function bindEvents() {
   const sync = () => {
   state.from = $('#fromCity').value.trim();
@@ -429,6 +462,14 @@ function bindEvents() {
   });
 }
 
+function jumpTop() {
+  const root = document.documentElement;
+  const prev = root.style.scrollBehavior;
+  root.style.scrollBehavior = 'auto';
+  window.scrollTo(0, 0);
+  root.style.scrollBehavior = prev;
+}
+
 function debounce(fn, ms) {
   let t;
   return (...a) => {
@@ -437,7 +478,13 @@ function debounce(fn, ms) {
   };
 }
 
+function syncThemeColor(t) {
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute('content', t === 'light' ? '#f2f2f7' : '#000000');
+}
+
 function applyThemeTo(t) {
+  syncThemeColor(t);
   if (t === 'light') {
     document.documentElement.dataset.theme = 'light';
     document.body.dataset.theme = 'light';
@@ -449,13 +496,25 @@ function applyThemeTo(t) {
   }
 }
 
+function systemTheme() {
+  return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+
 function applyTheme() {
   const q = new URLSearchParams(location.search).get('theme');
   let saved = null;
   try {
     saved = localStorage.getItem('compass-theme');
   } catch (e) { /* 忽略 */ }
-  applyThemeTo(q || saved);
+  const fixed = q || saved;
+  applyThemeTo(fixed || systemTheme());
+  if (!fixed) {
+    // 没有手动选择时，跟随系统切换
+    const mq = matchMedia('(prefers-color-scheme: light)');
+    const onChange = () => applyThemeTo(systemTheme());
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else if (mq.addListener) mq.addListener(onChange);
+  }
 }
 
 /* ---------- 查询 ---------- */
@@ -691,7 +750,7 @@ function renderTrip(it) {
   // 每一段「箭头上是方向，箭头下车次号」，换乘站作为胶囊夹在两段之间
   let flow = `<b>${hm(dep % 1440)}</b><span class="sn">${st(legs[0].boardCode)}</span>`;
   legs.forEach((g, i) => {
-    flow += `<span class="seg" title="${g.train.c}"><i>→</i><em data-train="${g.train.c}">${g.train.c}</em></span>`;
+    flow += `<span class="leg" title="${g.train.c}"><i>→</i><em data-train="${g.train.c}">${g.train.c}</em></span>`;
     if (i < hops.length) {
       const h = hops[i];
       flow += `<span class="hop">${h.name}<em>等 ${durText(h.wait)}</em></span>`;
@@ -712,83 +771,8 @@ function renderTrip(it) {
   </article>`;
 }
 
-function card(o) {
-  const t = o.t;
-  const s = t.s;
-  const fromSt = ST[s[o.i][0]] || [s[o.i][0]];
-  const toSt = ST[s[o.j][0]] || [s[o.j][0]];
-  const dayOff = Math.floor(o.arr / 1440) - Math.floor(o.dep / 1440);
-  const origin = (ST[s[0][0]] || [s[0][0]])[0];
-  const term = (ST[s[s.length - 1][0]] || [s[s.length - 1][0]])[0];
-  return `<article class="trip">
-    <div class="head">
-      <span class="code" data-train="${t.c}">${t.c}</span>
-      <span class="tag">${TYPE_NAME[t.t] || t.t}</span>${
-        dayLabel(t.m)
-          ? `<span class="tag day" title="开行：${t.m.map((d) => '周' + '一二三四五六日'[d - 1]).join('、')}">${dayLabel(t.m)}</span>`
-          : ''
-      }
-      <span class="dur">${durText(o.dur)} · 经停 ${s.length} 站</span>
-    </div>
-    <div class="line">
-      <div class="pt">
-        <b>${hm(o.dep)}</b>
-        <span>${fromSt[0]}</span>
-      </div>
-      <div class="rail"></div>
-      <div class="pt">
-        <b>${hm(o.arr)}${dayOff ? `<small>+${dayOff}</small>` : ''}</b>
-        <span>${toSt[0]}</span>
-      </div>
-    </div>
-    <div class="route">全程 ${origin} → ${term}</div>
-  </article>`;
-}
 
 /** 把多段行程渲染成一张卡（2 段或 3 段） */
-function legsCard(j) {
-  const legs = j.legs;
-  const st = (code) => (ST[code] ? ST[code][0] : code);
-  const cities = [];
-  for (let i = 0; i < legs.length - 1; i++) {
-    const c = ST[legs[i].alightCode] ? ST[legs[i].alightCode][1] : '';
-    if (c && cities[cities.length - 1] !== c) cities.push(c);
-  }
-  const base = Math.floor(j.start / 1440);
-  const head = legs.map((g) => g.train.c).join(' + ');
-  let body = '';
-  let prevCode = null;
-  let prevTime = null;
-  for (const g of legs) {
-    if (prevTime !== null) {
-      const diff = prevCode !== g.boardCode;
-      const w = g.depAbs - prevTime;
-      body +=
-        '<div class="wait">' +
-        (diff ? `${st(prevCode)} 下车，换到 ${st(g.boardCode)}，` : `在 ${st(g.boardCode)} `) +
-        `等 ${durText(w)}</div>`;
-    }
-    const depDay = Math.floor(g.depAbs / 1440) - base;
-    const arrDay = Math.floor(g.arrAbs / 1440) - base;
-    body +=
-      '<div class="leg">' +
-      `<b>${hm(g.depAbs % 1440)}${depDay ? `<small>+${depDay}</small>` : ''}</b><span class="st">${st(g.boardCode)}</span>` +
-      '<i>→</i>' +
-      `<b>${hm(g.arrAbs % 1440)}${arrDay ? `<small>+${arrDay}</small>` : ''}</b><span class="st">${st(g.alightCode)}</span>` +
-      `<span class="no">${g.train.c}</span>` +
-      '</div>';
-    prevCode = g.alightCode;
-    prevTime = g.arrAbs;
-  }
-  return `<article class="trip transfer">
-    <div class="head">
-      <span class="code" data-train="${head.split(" + ")[0]}">${head}</span>
-      <span class="tag tr">经 ${cities.join(' · ')}</span>
-      <span class="dur">共 ${durText(j.arr - j.start)}</span>
-    </div>
-    <div class="legs">${body}</div>
-  </article>`;
-}
 
 /** 用标签搜索核算 2 次以上换乘 */
 function multiTransfer(PA, PB, arrLimit) {
@@ -838,37 +822,6 @@ function kickDeep(PA, PB, baseArr, want2, want3, paintSum) {
   }, 16);
 }
 
-function trCard(p) {
-  const s1 = p.t1.s;
-  const s2 = p.t2.s;
-  const st1 = ST[s1[p.lg.si][0]] || [s1[p.lg.si][0]];
-  const x1 = ST[s1[p.lg.k][0]] || [s1[p.lg.k][0]];
-  const x2 = ST[s2[p.k2][0]] || [s2[p.k2][0]];
-  const st2 = ST[p.toCode] || [p.toCode];
-  const d1 = Math.floor(p.arr2 / 1440) - Math.floor(p.lg.dep1 / 1440);
-  return `<article class="trip transfer">
-    <div class="head">
-      <span class="code"><span data-train="${p.t1.c}">${p.t1.c}</span> + <span data-train="${p.t2.c}">${p.t2.c}</span></span>
-      <span class="tag lv1b">换 1 次</span><span class="tag tr">经 ${p.city}</span>
-      <span class="dur">共 ${durText(p.total)}</span>
-    </div>
-    <div class="legs">
-      <div class="leg">
-        <b>${hm(p.lg.dep1)}</b><span class="st">${st1[0]}</span>
-        <i>→</i>
-        <b>${hm(p.lg.arr)}</b><span class="st">${x1[0]}</span>
-        <span class="no">${p.t1.c}</span>
-      </div>
-      <div class="wait">${x1[0] !== x2[0] ? `${x1[0]} 下车，换到 ${x2[0]}，` : `在 ${x2[0]} `}等 ${durText(p.wait)}</div>
-      <div class="leg">
-        <b>${hm(s2[p.k2][2])}</b><span class="st">${x2[0]}</span>
-        <i>→</i>
-        <b>${hm(p.arr2)}${d1 ? `<small>+${d1}</small>` : ''}</b><span class="st">${st2[0]}</span>
-        <span class="no">${p.t2.c}</span>
-      </div>
-    </div>
-  </article>`;
-}
 
 
 /* ---------- 车次详情 ---------- */
@@ -921,14 +874,38 @@ function openTrain(raw) {
     })
     .join('');
   modal.hidden = false;
+  lastFocus = document.activeElement;
   document.body.style.overflow = 'hidden';
+  const btn = modal.querySelector('.tm-x');
+  if (btn) btn.focus();
   return true;
 }
+let lastFocus = null;
+
 function closeTrain() {
   const m = $('#trainModal');
   if (!m || m.hidden) return;
   m.hidden = true;
   document.body.style.overflow = '';
+  if (lastFocus && lastFocus.focus) lastFocus.focus();
+  lastFocus = null;
+}
+
+/* 弹窗打开时把 Tab 关在面板里 */
+function trapTab(e) {
+  const m = $('#trainModal');
+  if (!m || m.hidden || e.key !== 'Tab') return;
+  const f = m.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+  if (!f.length) return;
+  const first = f[0];
+  const last = f[f.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
 }
 function bindTrainDialog() {
   const modal = $('#trainModal');
@@ -938,7 +915,17 @@ function bindTrainDialog() {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeTrain();
+    else trapTab(e);
   });
+  // 键盘：Enter / 空格 触发可点元素
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const el = e.target.closest('.rcard, .rtrain, [data-train]');
+    if (!el || el.tagName === 'A' || el.tagName === 'BUTTON') return;
+    e.preventDefault();
+    el.click();
+  });
+
   // 全站任何带 data-train 的车次号都能点
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-train]');
@@ -968,8 +955,11 @@ function bindTrainDialog() {
         clearTimeout(tipTimer);
         tipTimer = setTimeout(() => { tip.hidden = true; }, 2400);
       }
-      q.classList.add('bad');
-      setTimeout(() => q.classList.remove('bad'), 500);
+      const box = q.closest('.tq');
+      if (box) {
+        box.classList.add('bad');
+        setTimeout(() => box.classList.remove('bad'), 500);
+      }
     };
     q.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
   }

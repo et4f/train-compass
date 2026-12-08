@@ -53,7 +53,7 @@
   --card-pad-x: 18px;
   --gap-card: 16px;
   --font: "OPPO Sans Web", "OPPO Sans", "OPPOSans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-num: ui-rounded, -apple-system, "SF Pro Rounded", "SF Pro Text", "PingFang SC", sans-serif;
+  --font-num: var(--font);
   color-scheme: dark;
 }
 
@@ -1276,7 +1276,7 @@ body.offline .wx {
   }
 }
 
-.seg {
+.leg {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
@@ -1286,13 +1286,13 @@ body.offline .wx {
   vertical-align: middle;
 }
 
-.seg i {
+.leg i {
   font-style: normal;
   font-size: 13px;
   color: var(--label-3);
 }
 
-.seg em {
+.leg em {
   font-style: normal;
   font-size: 11px;
   font-weight: 600;
@@ -1347,15 +1347,15 @@ body.offline .wx {
     padding: 2px 7px;
   }
 
-  .seg {
+  .leg {
     margin: 0 1px;
   }
 
-  .seg i {
+  .leg i {
     font-size: 12px;
   }
 
-  .seg em {
+  .leg em {
     font-size: 11px;
   }
 }
@@ -1373,7 +1373,7 @@ body.offline .wx {
   gap: 8px;
 }
 
-.trip2 .seg {
+.trip2 .leg {
   margin: 0 4px;
 }
 
@@ -1466,8 +1466,8 @@ body.offline .wx {
   .totop {
     right: 14px;
     bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-    width: 40px;
-    height: 40px;
+    width: var(--touch);
+    height: var(--touch);
   }
 }
 
@@ -1855,13 +1855,18 @@ button:focus-visible, .chip:focus-visible {
     padding: 11px var(--chip-pad-x);
   }
 
-  .tab,
-  .theme,
+  /* 页签与分段控件：44pt 触摸目标 */
+  .segmented .seg,
   #themeBtn,
   #swapBtn,
-  .swapBtn,
   .totop,
-  .tm-close {
+  .tm-x {
+    min-height: var(--touch);
+    min-width: var(--touch);
+  }
+
+  /* 城市建议列表每项也要够高 */
+  .suggest li {
     min-height: var(--touch);
   }
 
@@ -1877,7 +1882,7 @@ button:focus-visible, .chip:focus-visible {
     min-height: var(--touch);
   }
 
-  .seg {
+  .leg {
     padding: 6px 0;
   }
 }
@@ -1918,4 +1923,43 @@ body {
 .totop {
   right: calc(20px + env(safe-area-inset-right, 0px));
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+}
+
+/* ── 交互反馈：按压态 / 焦点环 / 触屏不残留悬停 ── */
+.rcard,
+.rtrain,
+.suggest li,
+[data-train] {
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.rcard:active,
+.rtrain:active,
+.suggest li:active {
+  background: var(--fill-3);
+}
+
+.rcard:focus-visible,
+.rtrain:focus-visible,
+[data-train]:focus-visible,
+.tm-x:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+}
+
+@media (hover: none) {
+  .rtrain:hover,
+  .suggest li:hover {
+    background: transparent;
+  }
+}
+
+/* 深色下弹窗用更高一层的底色（HIG：base / elevated） */
+.tm-panel {
+  background: var(--card-2);
+}
+
+:root[data-theme="light"] .tm-panel,
+body[data-theme="light"] .tm-panel {
+  background: var(--card);
 }
