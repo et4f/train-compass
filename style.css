@@ -401,7 +401,7 @@ input[type="time"]:focus,
 .sum-tip { font-size: 13px; color: var(--label-3); text-align: right; }
 
 /* --------------------------------------------------------------- 列表 */
-.list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.list { display: flex; flex-direction: column; gap: var(--gap-card); margin-top: 16px; }
 
 /* 行程卡片（车次罗盘） */
 .trip2 {
@@ -863,7 +863,7 @@ body[data-theme="light"] .map-group { background: #eef3f7; }
   .trip2 .mid .hop, .trip2 .hop { font-size: 11.5px; padding: 2px 7px; }
   .seg { margin: 0 1px; }
   .seg i { font-size: 12px; }
-  .seg em { font-size: 10.5px; }
+  .seg em { font-size: 11px; }
 }
 
 /* ---- iOS 27 / Liquid Glass 对齐：间距、同心圆角、控件层分离 ---- */
@@ -874,7 +874,6 @@ body[data-theme="light"] .map-group { background: #eef3f7; }
 }
 
 /* 内容卡片之间留出呼吸；列表不再是一条紧贴一条 */
-.list { gap: var(--gap-card); margin-top: 16px; }
 .trip2 {
   padding: 16px 18px;
   min-height: 84px;
@@ -956,7 +955,6 @@ button:focus-visible,
 /* ---------------------------------------------------------------- 统一两个视图
    卡片内边距、列表间距、表单行距用同一套数值，避免「一座城」和「两座城」看起来是两套系统 */
 .rcard, .trip2 { padding: 16px; }
-.list { gap: 16px; margin-top: 16px; }
 .group { margin-top: 18px; }
 .group-body { padding: 8px 16px 16px; }
 .group-body > * + * { margin-top: 16px; }
@@ -966,7 +964,6 @@ button:focus-visible,
   .rcard, .trip2 { padding: 15px 14px; }
   .group-body { padding: 8px 14px 14px; }
   .group-body > * + * { margin-top: 14px; }
-  .list { gap: 14px; }
 }
 
 /* 视图简介：说人话的两句话，跟着标签页切换 */
@@ -1099,3 +1096,16 @@ button:focus-visible,
 :root[data-theme="light"] .tq-tip,
 body[data-theme="light"] .tq-tip { background: #fdecea; color: #b3261e; }
 .tq-tip[hidden] { display: none; }
+
+
+/* ── Apple HIG：触摸目标与 iOS 聚焦缩放 ───────────────────────
+   HIG 要求可点元素最小 44×44pt；桌面指针精确，保持紧凑尺寸。
+   iOS Safari 在输入框字号 <16px 时会自动放大页面，必须 ≥16px。 */
+@media (max-width: 760px), (pointer: coarse) {
+  .chip, .chip.mini { min-height: 44px; min-width: 44px; padding: 11px 14px; }
+  .tab, .theme, #themeBtn, #swapBtn, .swapBtn, .totop, .tm-close { min-height: 44px; }
+  #trainQuery, input[type="time"], select { font-size: 16px; }
+  #trainQuery { min-height: 36px; }
+  .tq { min-height: 44px; }
+  .seg { padding: 6px 0; }
+}
