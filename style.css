@@ -809,7 +809,7 @@ body.offline .wx { display: none; }
 }
 
 /* 说明区：标签独立成列，换行后与正文左缘对齐 */
-.notes { padding: 0 16px; }
+.notes { padding: 0; }
 .note {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
@@ -819,7 +819,7 @@ body.offline .wx { display: none; }
 }
 .note b { margin-right: 0; }
 @media (max-width: 620px) {
-  .notes { padding: 0 14px; }
+  .notes { padding: 0; }
   .note { grid-template-columns: 64px minmax(0, 1fr); gap: 0 10px; }
   .wx-inline { margin-left: 0; display: block; margin-top: 4px; }
 }
@@ -985,3 +985,17 @@ button:focus-visible,
 #list { display: flex; flex-direction: column; gap: 16px; }
 #list > .trip2 + .trip2 { margin-top: 0; }
 @media (max-width: 620px) { #list { gap: 14px; } }
+
+
+/* 说明区修正：
+   1) .notes 是外层 footer，不该有左右内边距（之前把它当成了标签容器，导致整块变窄）
+   2) .group-body.tight 原本没有横向内边距，标签才会贴着卡片边缘
+   3) 通用的 .group-body > * + * 行距会作用到每条说明上，这里抵消掉，说明行自己控制间距 */
+.notes { padding: 0; }
+.group-body.tight { padding: 4px 16px 0; }
+.group-body.tight > * + * { margin-top: 0; }
+.note { padding: 11px 0; }
+@media (max-width: 620px) {
+  .group-body.tight { padding: 4px 14px 0; }
+  .note { padding: 10px 0; }
+}
