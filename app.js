@@ -950,9 +950,26 @@ function bindTrainDialog() {
   });
   const q = $('#trainQuery');
   if (q) {
+    const tip = $('#tqTip');
+    let tipTimer = 0;
     const go = () => {
-      if (openTrain(q.value)) { q.value = ''; q.blur(); }
-      else { q.classList.add('bad'); setTimeout(() => q.classList.remove('bad'), 600); }
+      const raw = q.value.trim();
+      if (!raw) return;
+      if (openTrain(raw)) {
+        q.value = '';
+        q.blur();
+        if (tip) tip.hidden = true;
+        return;
+      }
+      // 找不到：原地给一句话，不用弹窗打断
+      if (tip) {
+        tip.textContent = `没有「${raw.toUpperCase()}」这趟车`;
+        tip.hidden = false;
+        clearTimeout(tipTimer);
+        tipTimer = setTimeout(() => { tip.hidden = true; }, 2400);
+      }
+      q.classList.add('bad');
+      setTimeout(() => q.classList.remove('bad'), 500);
     };
     q.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
   }

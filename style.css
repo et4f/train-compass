@@ -1084,3 +1084,18 @@ button:focus-visible,
   .tm-panel { width: 100vw; max-height: 82vh; border-radius: 20px 20px 0 0; }
   .tmodal { align-items: end; }
 }
+
+/* 车次查不到时的就地提示 */
+.tq { position: relative; }
+.tq.bad { box-shadow: inset 0 0 0 1px #ff7a6b; }
+.tq-tip {
+  position: absolute; top: calc(100% + 6px); right: 0;
+  padding: 5px 9px; border-radius: 8px;
+  background: #3a1d1c; color: #ffb4a8;
+  font-size: 12px; white-space: nowrap;
+  box-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.6);
+  z-index: 70;
+}
+:root[data-theme="light"] .tq-tip,
+body[data-theme="light"] .tq-tip { background: #fdecea; color: #b3261e; }
+.tq-tip[hidden] { display: none; }
