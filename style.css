@@ -1109,3 +1109,18 @@ body[data-theme="light"] .tq-tip { background: #fdecea; color: #b3261e; }
   .tq { min-height: 44px; }
   .seg { padding: 6px 0; }
 }
+
+
+/* 城市视图的车次行可点开经停 */
+.rtrain { cursor: pointer; border-radius: 8px; }
+.rtrain:hover { background: var(--fill-2); }
+.rtrain:active { background: var(--fill-3); }
+@media (max-width: 760px), (pointer: coarse) { .rtrain { min-height: 44px; } }
+
+/* 底部安全区：刘海屏圆角与 Home 指示条 */
+body { padding-bottom: env(safe-area-inset-bottom, 0px); }
+.notes { padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
+.totop {
+  right: calc(20px + env(safe-area-inset-right, 0px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+}

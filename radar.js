@@ -198,7 +198,7 @@
         const rows = g.trains
           .slice(0, 4)
           .map(
-            (t) => `<div class="rtrain">
+            (t) => `<div class="rtrain" data-train="${esc(t.code)}" title="点开看经停">
               <span class="rc-code">${esc(t.code)}</span>
               <span class="rc-time">${hhmm(t.dep)}</span>
               <span class="rc-arrow">→</span>
