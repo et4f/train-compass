@@ -1,0 +1,108 @@
+name: 更新时刻表
+
+on:
+  # 每天北京时间 06:00 开始（UTC 22:00 前一天），先随机等 0–25 分钟错峰
+  schedule:
+    - cron: '0 22 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 随机等待（仅定时任务）
+        if: github.event_name == 'schedule'
+        run: |
+          n=$((RANDOM % 1500))
+          echo "等待 ${n} 秒"
+          sleep "$n"
+
+      - name: 计算本周缓存键
+        id: wk
+        run: echo "w=$(date -u +%Y-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: 恢复时刻表缓存
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/index.json
+            data/index-base.json
+            data/schedules
+          key: sch-${{ steps.wk.outputs.w }}-${{ github.run_id }}
+          restore-keys: |
+            sch-${{ steps.wk.outputs.w }}-
+            sch-
+
+      - name: 探测 12306 可达性
+        run: |
+          for u in "https://search.12306.cn/search/v1/train/search?keyword=Z1&date=$(date -d '+3 days' +%Y%m%d)" \
+                   "https://kyfw.12306.cn/otn/resources/js/framework/station_name.js"; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$u" || echo 000)
+            echo "$u → $code"
+            [ "$code" = "200" ] || { echo "::error::12306 不可达"; exit 1; }
+          done
+
+      - name: 抓车次索引
+        run: node scripts/crawl/01-fetch-index.mjs
+
+      - name: 抓经停时刻表
+        run: node scripts/crawl/02-fetch-schedules.mjs
+
+      - name: 合成数据集
+        run: node scripts/crawl/03-build.mjs
+
+      - name: 校验数据
+        run: |
+          node -e '
+            const fs = require("fs");
+            const d = JSON.parse(fs.readFileSync("data/app.json", "utf8"));
+            const n = d.meta.trainCount, s = d.meta.stationCount, c = d.meta.cityCount;
+            console.log(`列车 ${n} / 车站 ${s} / 城市 ${c} / geo ${Object.keys(d.geo || {}).length}`);
+            if (n < 8000) { console.error("::error::车次数量异常偏少，拒绝发布"); process.exit(1); }
+            if (!d.geo || Object.keys(d.geo).length < 200) { console.error("::error::geo 缺失"); process.exit(1); }
+          '
+
+      - name: 重建单文件版
+        run: node scripts/build-standalone.mjs
+
+      - name: 组装发布目录
+        run: |
+          rm -rf .pub && mkdir -p .pub/data .pub/dist .pub/assets/fonts
+          cp index.html style.css app.js search.js radar.js README.md LICENSE screenshot.png .pub/
+          cp data/app.json .pub/data/
+          cp dist/*.zip .pub/dist/
+          cp assets/china-standard-map.png .pub/assets/
+          cp assets/fonts/*.woff2 .pub/assets/fonts/
+          touch .pub/.nojekyll
+
+      - name: 发布到 gh-pages
+        run: |
+          cd .pub
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions" -c user.email="actions@github.com" \
+              commit -q -m "时刻表 $(date -u +%F)（$(node -e 'console.log(require("./data/app.json").meta.trainCount)' 2>/dev/null || echo '?') 趟）"
+          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:gh-pages
+
+      - name: 提交源码快照
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add data/app.json dist/车次罗盘.zip
+          git diff --staged --quiet || git commit -m "时刻表 $(date -u +%F) 快照"
+          git push origin HEAD:main

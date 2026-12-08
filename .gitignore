@@ -13,3 +13,8 @@ nohup*.out
 
 # 本地抓取脚本（依赖本机路径与夜宿火车的车站字典）
 _dev/
+.pub/
+# 抓取中间产物
+data/index.json
+data/index-base.json
+data/schedules/
