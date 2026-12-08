@@ -29,7 +29,7 @@
   --fill-strong: rgba(120, 120, 128, 0.32);
   --label: #ffffff;
   --label-2: rgba(235, 235, 245, 0.72);
-  --label-3: rgba(235, 235, 245, 0.45);
+  --label-3: rgba(235, 235, 245, 0.70);
   --separator: rgba(84, 84, 88, 0.6);
   --sep-soft: rgba(84, 84, 88, 0.36);
   --tint: #0a84ff;
@@ -59,8 +59,8 @@
   --fill: rgba(118, 118, 128, 0.12);
   --fill-strong: rgba(118, 118, 128, 0.2);
   --label: #000000;
-  --label-2: rgba(60, 60, 67, 0.6);
-  --label-3: rgba(60, 60, 67, 0.3);
+  --label-2: rgba(60, 60, 67, 0.78);
+  --label-3: rgba(60, 60, 67, 0.72);
   --separator: rgba(60, 60, 67, 0.29);
   --sep-soft: rgba(60, 60, 67, 0.16);
   --tint: #007aff;
@@ -207,7 +207,7 @@ h1 {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 16px 6px;
+  padding: 14px 16px 6px;
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -478,7 +478,7 @@ input[type="time"]:focus,
   white-space: nowrap;
 }
 
-.hop em { font-style: normal; font-size: 11px; color: var(--label-3); }
+.hop em { font-style: normal; font-size: 11.5px; color: var(--label-2); }
 
 .trip2.lv1 .hop { background: rgba(10, 132, 255, 0.14); color: var(--tint); }
 .trip2.lv2 .hop { background: rgba(255, 159, 10, 0.14); color: var(--orange); }
@@ -692,7 +692,7 @@ input[type="time"]:focus,
   font-weight: 700;
   color: var(--orange);
 }
-.rc-score small { display: block; font-size: 11px; font-weight: 500; color: var(--label-3); }
+.rc-score small { display: block; font-size: 11.5px; font-weight: 500; color: var(--label-2); }
 
 .rc-sub { font-size: 12px; color: var(--label-3); }
 
@@ -832,7 +832,7 @@ body.offline .wx { display: none; }
 .seg i { font-style: normal; font-size: 13px; color: var(--label-3); }
 .seg em {
   font-style: normal;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--label-2);
   font-variant-numeric: tabular-nums;
@@ -855,10 +855,10 @@ body[data-theme="light"] .map-group { background: #eef3f7; }
   .trip2 .badge { align-self: start; margin-top: 2px; }
   .trip2 .times b { font-size: 18px; }
   .trip2 .times .sn { font-size: 11px; }
-  .trip2 .mid .hop, .trip2 .hop { font-size: 10.5px; padding: 1px 6px; }
+  .trip2 .mid .hop, .trip2 .hop { font-size: 11.5px; padding: 2px 7px; }
   .seg { margin: 0 1px; }
-  .seg i { font-size: 11px; }
-  .seg em { font-size: 9px; }
+  .seg i { font-size: 12px; }
+  .seg em { font-size: 10.5px; }
 }
 
 /* ---- iOS 27 / Liquid Glass 对齐：间距、同心圆角、控件层分离 ---- */
