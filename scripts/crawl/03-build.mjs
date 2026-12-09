@@ -1,12 +1,27 @@
 /**
- * 第三步：把 1000+ 份列车时刻表压成前端可直接查询的数据集
+ * 第三步：把逐日抓来的时刻表压成前端可直接查询的数据集
  * 输出：data/app.json
+ *
+ * 字段约定（前端 search.js / radar.js / app.js 都按这套读）：
+ *   n   内部车次号（train_no）
+ *   c   车次号（Z16 / G1 …）
+ *   t   字头类型（G/D/C/S/Z/N/V/Y/T/K/X）
+ *   d   相对基准日的日期偏移数组，缺省 = 每天开
+ *   m   开行星期数组，1=周一 … 7=周日，缺省 = 每天开
+ *   s   经停时刻 [[站码, 到达绝对分钟, 发车绝对分钟], …]
+ *       绝对分钟从本趟车始发日 0 点起算，跨零点会超过 1440
+ *
+ * 「哪几天开」有两个来源，优先用更准的：
+ *   1) data/week/mask.json   —— 按周逐日抓出来的 { trainNo: [1..7] }，最准
+ *   2) data/index.json 的 days —— 相对日期偏移，只有基准日可靠时才用
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const DATA = path.resolve(import.meta.dirname, '..', 'data');
-const SCHED = path.join(DATA, 'schedules');
+const DATA = path.resolve(import.meta.dirname, '..', '..', 'data');
+// 两种目录名都认：scripts/crawl/02 用 schedules/，本地调试用 sch/
+const SCHED_DIRS = [path.join(DATA, 'schedules'), path.join(DATA, 'sch')];
+const WEEK = path.join(DATA, 'week');
 
 const toMin = (t) => {
   if (!t || !/^\d{1,2}:\d{2}$/.test(t)) return null;
@@ -37,30 +52,159 @@ function absolutize(stops) {
   return out;
 }
 
-/** 这趟车有没有可能构成「傍晚发、次日早上到」的区间（用于过滤白天的动车） */
-function couldBeOvernight(stops) {
-  for (let i = 0; i < stops.length; i++) {
-    const dep = stops[i][2];
-    if (dep == null || dep % 1440 < 16 * 60) continue; // 16:00 之前发车的不看
-    for (let j = i + 1; j < stops.length; j++) {
-      const arr = stops[j][1];
-      if (arr == null) continue;
-      const dur = arr - dep;
-      if (dur < 240 || dur > 20 * 60) continue;
-      if (Math.floor(arr / 1440) <= Math.floor(dep / 1440)) continue; // 必须跨天
-      if (arr % 1440 > 12 * 60) continue; // 到站晚于 12:00
-      return true;
+/** YYYYMMDD -> 星期（1=周一 … 7=周日），按 UTC 算避免时区偏移 */
+const weekdayOf = (yyyymmdd) => {
+  const d = new Date(
+    Date.UTC(Number(yyyymmdd.slice(0, 4)), Number(yyyymmdd.slice(4, 6)) - 1, Number(yyyymmdd.slice(6, 8)))
+  );
+  return d.getUTCDay() === 0 ? 7 : d.getUTCDay();
+};
+
+/**
+ * G 字头的开行日：全国 G 车太多，没进 7 天周抓的前缀里，
+ * 只能从单独抓的索引（data/idx/G-<日期>.json）里反推。
+ * 索引只抽了几天，抽到的星期里天天都有 = 每天开行。
+ */
+async function loadGMask() {
+  const IDX = path.join(DATA, 'idx');
+  const days = new Map(); // 车次号 -> Set(星期)
+  const sample = new Set();
+  let files;
+  try {
+    files = (await fs.readdir(IDX)).filter((f) => /^G-\d{8}\.json$/.test(f));
+  } catch {
+    return { byCode: new Map(), sampleDays: new Set() };
+  }
+  for (const f of files) {
+    const date = f.replace('G-', '').replace('.json', '');
+    const wd = weekdayOf(date);
+    sample.add(wd);
+    let j;
+    try {
+      j = JSON.parse(await fs.readFile(path.join(IDX, f), 'utf8'));
+    } catch {
+      continue;
+    }
+    for (const rec of j.records || []) {
+      const code = rec.station_train_code;
+      if (!code) continue;
+      let s = days.get(code);
+      if (!s) days.set(code, (s = new Set()));
+      s.add(wd);
     }
   }
-  return false;
+  const byCode = new Map();
+  for (const [code, s] of days) if (s.size < sample.size) byCode.set(code, [...s].sort((a, b) => a - b));
+  return { byCode, sampleDays: sample };
+}
+
+/** 读现有 data/app.json 当底稿（车次号 -> 车次） */
+async function readBase() {
+  const empty = { trains: [], byNo: new Map() };
+  try {
+    const d = JSON.parse(await fs.readFile(path.join(DATA, 'app.json'), 'utf8'));
+    if (!Array.isArray(d.trains)) return empty;
+    const byNo = new Map();
+    for (const t of d.trains) if (t && t.n) byNo.set(t.n, t);
+    return { trains: d.trains, byNo };
+  } catch {
+    return empty;
+  }
+}
+
+/** 找出实际存在的时刻表目录（可能不止一个，见下方说明） */
+async function findSchedDirs() {
+  const dirs = [];
+  for (const d of SCHED_DIRS) {
+    try {
+      const files = await fs.readdir(d);
+      if (files.some((f) => f.endsWith('.json'))) dirs.push({ dir: d, files: files.filter((f) => f.endsWith('.json')) });
+    } catch {
+      /* 试下一个 */
+    }
+  }
+  return dirs;
+}
+
+/**
+ * 开行星期：trainNo -> Set(星期)
+ * 优先读 data/week/mask.json；没有就按 data/week/<日期>.json 现场汇总。
+ */
+async function loadWeekMask() {
+  const byNo = new Map();
+  const dates = [];
+  const add = (no, wd) => {
+    let s = byNo.get(no);
+    if (!s) byNo.set(no, (s = new Set()));
+    s.add(wd);
+  };
+  // 先把逐日清单读出来：既是掩码的来源，也给出数据覆盖的日期窗口
+  let daily = null;
+  try {
+    for (const f of await fs.readdir(WEEK)) {
+      if (!/^\d{4}-\d{2}-\d{2}\.json$/.test(f)) continue;
+      dates.push(f.slice(0, 10));
+      const list = JSON.parse(await fs.readFile(path.join(WEEK, f), 'utf8'));
+      if (Array.isArray(list)) daily = daily || new Map();
+      if (Array.isArray(list)) daily.set(f.slice(0, 10), list);
+    }
+  } catch {
+    /* 没有周目录 */
+  }
+  dates.sort();
+
+  try {
+    const mask = JSON.parse(await fs.readFile(path.join(WEEK, 'mask.json'), 'utf8'));
+    for (const [no, list] of Object.entries(mask)) {
+      for (const wd of list) add(no, wd);
+    }
+    if (byNo.size) return { byNo, dates };
+  } catch {
+    /* 没有掩码文件，改用逐日清单 */
+  }
+
+  if (daily) {
+    for (const [iso, list] of daily) {
+      const wd = weekdayOf(iso.replace(/-/g, ''));
+      for (const no of list) add(no, wd);
+    }
+  }
+  return { byNo, dates };
 }
 
 async function main() {
   const stations = JSON.parse(await fs.readFile(path.join(DATA, 'stations.json'), 'utf8'));
+  const geoRaw = JSON.parse(await fs.readFile(path.join(DATA, 'cities.json'), 'utf8'));
   const nameToCode = {};
-  for (const [code, s] of Object.entries(stations)) if (!nameToCode[s.name]) nameToCode[s.name] = code;
-  const files = (await fs.readdir(SCHED)).filter((f) => f.endsWith('.json'));
-  // 每趟车在哪几天开行（0=今天 … 5=第5天）
+  const cityOf = {};
+  for (const [code, v] of Object.entries(stations)) {
+    if (!v || !v.name) continue;
+    nameToCode[v.name] = nameToCode[v.name] || code;
+    cityOf[code] = v.city || null;
+  }
+
+  // 站名不在字典里时，猜它属于哪个城市：先按名字猜（「金山园站」→「金山园」），
+  // 猜出来的名字在经纬度字典里存在就用它；猜不到再退回邻站的城市。
+  const guessCity = (name) => {
+    const g = name.replace(/(东|南|西|北|新|站|中心|机场|高铁)$/u, '');
+    return g && geoRaw[g] ? g : null;
+  };
+
+  // 基准日与「几天之内算可靠」——必须在建车次之前读，
+  // 否则日期偏移数组的长度会用错（默认 3 天，实际可能是 7 天）。
+  let baseDate = null;
+  let daysReliable = false;
+  let daysCount = 3;
+  try {
+    const b = JSON.parse(await fs.readFile(path.join(DATA, 'index-base.json'), 'utf8'));
+    baseDate = b.baseDate || null;
+    daysReliable = b.complete === true;
+    daysCount = b.days || 3;
+  } catch {
+    /* 没有索引基准，当作每天都开 */
+  }
+
+  // 相对日期偏移（每天开行的车次记 [0,1,2…]）
   const daysMap = new Map();
   try {
     const idx = JSON.parse(await fs.readFile(path.join(DATA, 'index.json'), 'utf8'));
@@ -68,16 +212,43 @@ async function main() {
   } catch {
     /* 没有索引就当作每天都开 */
   }
+  if (!daysReliable) daysMap.clear(); // 抓不全就当作每天都开，避免误杀车次
 
-  const trains = [];   // 夜宿火车的视图：只保留可能夜行的区间
-  const allTrains = []; // 全量视图：给车次罗盘用，不做夜行过滤
-  let daysCount = 3;
+  const week = await loadWeekMask();
+  const weekMask = week.byNo;
+  const gMask = await loadGMask();
+  const allDays = Array.from({ length: daysCount }, (_, i) => i);
+
+  // 已有数据集当作底稿。
+  // 有些车次（尤其普速）的原始时刻表文件早就删掉了，只剩这里的时刻；
+  // 每次重建都从零开始的话，这批车会悄悄消失，所以先把底稿读进来兜底。
+  const base = await readBase();
+
+  const schedDirs = await findSchedDirs();
+
+  // 两个目录可能都有数据：scripts/crawl/02 抓的是普速，data/sch 是后来补抓的高铁动集。
+  // 注意同一个内部车次号可能对应两个车次号（如 D7905 与 D7908 是同一趟车），
+  // 所以去重必须按「车次号」做，不能按内部车次号做。
+  const files = [];
+  for (const { dir, files: list } of schedDirs) {
+    for (const f of list) files.push({ dir, name: f });
+  }
+  if (!files.length && !base.length) {
+    console.error('没有找到时刻表目录（data/schedules 或 data/sch），也没有可用的底稿');
+    process.exit(1);
+  }
+
+  const trains = [];
+  const byCode = new Map();
   let empty = 0;
   let dropped = 0;
-  for (const f of files) {
+  let dup = 0;
+  const unknownNames = new Set();
+
+  for (const { dir, name: f } of files) {
     let s;
     try {
-      s = JSON.parse(await fs.readFile(path.join(SCHED, f), 'utf8'));
+      s = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8'));
     } catch {
       continue;
     }
@@ -85,40 +256,61 @@ async function main() {
       empty++;
       continue;
     }
-    // 车站名 -> 电报码
     // 12306 的时刻表里有些站名带填充空格（「青  岛北」「哈  尔  滨」），
     // 不洗掉会查不到字典、整趟车被丢掉。
-    const clean = (n) => String(n || '').replace(/[\s\u3000]+/g, '');
-    const stops = [];
-    let ok = true;
-    for (const st of s.stops) {
-      const name = clean(st.station);
-      const code = name && nameToCode[name];
-      if (!code) {
-        ok = false;
-        break;
+    const clean = (n) => String(n || '').replace(/[\s　]+/g, '');
+    const names = s.stops.map((st) => clean(st.station));
+    const codes = names.map((n) => nameToCode[n] || null);
+
+    // 车站字典并不全（金山铁路的一整条线都不在里面），直接丢掉会整趟车消失。
+    // 对查不到的站名做邻站补位：借用同一趟车上最近一个已知站的城市，
+    // 给它建一个合成站码，城市跟着邻站走。
+    for (let i = 0; i < names.length; i++) {
+      if (codes[i] || !names[i]) continue;
+      let city = guessCity(names[i]);
+      if (!city) {
+        for (let j = i - 1; j >= 0; j--) if (codes[j] && cityOf[codes[j]]) { city = cityOf[codes[j]]; break; }
       }
-      stops.push({ station: name, code, arr: st.arr, dep: st.dep });
+      if (!city) for (let j = i + 1; j < names.length; j++) if (codes[j] && cityOf[codes[j]]) { city = cityOf[codes[j]]; break; }
+      const fake = 'U:' + names[i];
+      if (!cityOf[fake]) cityOf[fake] = city || names[i];
+      codes[i] = fake;
+      unknownNames.add(names[i]);
     }
-    if (!ok) continue;
-    const abs = absolutize(stops.map((x) => ({ station: x.code, arr: x.arr, dep: x.dep })));
-    const type = (s.code || '').replace(/[^A-Za-z]/g, '').toUpperCase() || 'K';
-    // 高速/动车/城际/市郊绝大多数是白天短途，只保留可能夜行的（动卧、夜间高铁）。
-    // 普速 Z/N/V/Y 是长途主力，全部保留。
-    const FAST = type === 'X' || type === 'G' || type === 'T' || type === 'K' || type === 'D' || type === 'C' || type === 'S';
-    const rec = {
-      n: s.trainNo,
-      c: s.code,
-      t: type,
-      d: daysMap.get(s.trainNo) || Array.from({ length: daysCount }, (_, i) => i),
-      s: abs,
-    };
-    allTrains.push(rec);
-    if (FAST && !couldBeOvernight(abs)) {
+    if (codes.some((c) => !c)) {
       dropped++;
       continue;
     }
-    trains.push(rec);
+
+    const stops = s.stops.map((st, i) => ({ station: codes[i], arr: st.arr, dep: st.dep }));
+    const abs = absolutize(stops);
+    const type = (s.code || '').replace(/[^A-Za-z]/g, '').toUpperCase() || 'K';
+    const trainNo = s.trainNo || f.replace(/\.json$/, '').split('__')[0];
+
+    const rec = { n: trainNo, c: s.code, t: type, s: abs };
+    // 日期偏移：只在基准日可靠时才写，否则留空表示"每天开"。
+    // 抓不全还硬写 [0] 会让按日期筛选把整批车误删。
+    if (daysReliable) rec.d = daysMap.get(trainNo) || allDays;
+    // 开行星期：整周都出现的不写，缺省即"每天开"。
+    const wd = weekMask.get(trainNo);
+    if (wd && wd.size > 0 && wd.size < 7) rec.m = [...wd].sort((a, b) => a - b);
+    else if (gMask.byCode.has(s.code)) rec.m = gMask.byCode.get(s.code);
+    else if (base.byNo.has(trainNo) && base.byNo.get(trainNo).m) rec.m = base.byNo.get(trainNo).m;
+    if (byCode.has(s.code)) {
+      dup++;
+      continue;
+    }
+    byCode.set(s.code, rec);
+  }
+
+  for (const rec of byCode.values()) trains.push(rec);
+
+  // 底稿里这次没抓到原始文件的车次，原样保留，别让它们悄悄消失
+  let kept = 0;
+  for (const t of base.trains) {
+    if (byCode.has(t.c)) continue;
+    trains.push(t);
+    kept++;
   }
 
   // 车站与城市字典（只保留真正出现在时刻表里的车站）
@@ -128,15 +320,15 @@ async function main() {
   const cities = {};
   for (const code of used) {
     const info = stations[code];
-    if (!info) continue;
-    st[code] = [info.name, info.city];
-    (cities[info.city] ||= []).push(code);
+    const name = info ? info.name : code.replace(/^U:/, '');
+    const city = (info && info.city) || cityOf[code] || name;
+    st[code] = [name, city];
+    (cities[city] ||= []).push(code);
   }
   // 同城车站按重要性排序（站名短的优先）
   for (const k of Object.keys(cities)) cities[k].sort((a, b) => st[a][0].length - st[b][0].length);
 
   // 城市经纬度（前端按标准地图的投影换算成像素）
-  const geoRaw = JSON.parse(await fs.readFile(path.join(DATA, 'cities.json'), 'utf8'));
   const norm = (n) => String(n).replace(/(市辖区|市|地区|盟|特别行政区|自治州|自治县|林区|区|县)$/u, '');
   const geo = {};
   let geoMiss = 0;
@@ -159,25 +351,29 @@ async function main() {
 
   trains.sort((a, b) => a.n.localeCompare(b.n));
 
-  let baseDate = null;
-  let daysReliable = false;
-  try {
-    const b = JSON.parse(await fs.readFile(path.join(DATA, 'index-base.json'), 'utf8'));
-    baseDate = b.baseDate;
-    daysReliable = b.complete === true;
-    daysCount = b.days || 3;
-  } catch {}
-  if (!daysReliable) daysMap.clear(); // 抓不全就当作每天都开，避免误杀车次
+  const byType = {};
+  for (const t of trains) byType[t.t] = (byType[t.t] || 0) + 1;
+  const withM = trains.filter((t) => t.m).length;
+
+  // 数据覆盖的日期窗口：前端用它显示「时刻表是哪几天的」，
+  // 也能在基准日缺失时作为雷达页日期选择的起点。
+  const winFrom = week.dates[0] || null;
+  const winTo = week.dates[week.dates.length - 1] || null;
+  const baseDateIso = baseDate
+    ? `${baseDate.slice(0, 4)}-${baseDate.slice(4, 6)}-${baseDate.slice(6, 8)}`
+    : null;
 
   const out = {
     meta: {
       generated: new Date().toISOString(),
       baseDate,
+      window: winFrom ? { from: winFrom, to: winTo } : null,
       daysReliable,
       days: daysCount,
       trainCount: trains.length,
       stationCount: Object.keys(st).length,
       cityCount: Object.keys(cities).length,
+      byType,
     },
     stations: st,
     cities,
@@ -185,45 +381,19 @@ async function main() {
     trains,
   };
   await fs.writeFile(path.join(DATA, 'app.json'), JSON.stringify(out));
-  console.log(
-    `列车 ${trains.length} 趟（空表 ${empty}，跳过白天动车 ${dropped}），车站 ${out.meta.stationCount}，城市 ${out.meta.cityCount}，缺经纬度 ${geoMiss}`
-  );
   const size = (await fs.stat(path.join(DATA, 'app.json'))).size;
-  console.log('app.json', (size / 1024).toFixed(0), 'KB');
-
-  // 全量视图：给「车次罗盘」用。同一份时刻表只抓一次，那边按自己的规则筛。
-  allTrains.sort((a, b) => a.n.localeCompare(b.n));
-  const usedAll = new Set();
-  for (const t of allTrains) for (const st1 of t.s) usedAll.add(st1[0]);
-  const stAll = {};
-  const citiesAll = {};
-  for (const code of usedAll) {
-    const info = stations[code];
-    if (!info) continue;
-    stAll[code] = [info.name, info.city];
-    (citiesAll[info.city] ||= []).push(code);
-  }
-  const full = {
-    meta: {
-      generated: out.meta.generated,
-      baseDate,
-      daysReliable,
-      days: daysCount,
-      trainCount: allTrains.length,
-      stationCount: Object.keys(stAll).length,
-      cityCount: Object.keys(citiesAll).length,
-    },
-    stations: stAll,
-    cities: citiesAll,
-    geo,
-    trains: allTrains,
-  };
-  // 车次罗盘：全量数据集直接就是站点要用的 app.json（不再有夜行过滤）
-  await fs.writeFile(path.join(DATA, 'app.json'), JSON.stringify(full));
-  const fsize = (await fs.stat(path.join(DATA, 'app.json'))).size;
   console.log(
-    `app.json 全量 ${allTrains.length} 趟（车站 ${full.meta.stationCount}，城市 ${full.meta.cityCount}，缺经纬度 ${geoMiss}），${(fsize / 1024 / 1024).toFixed(2)} MB`
+    `列车 ${trains.length} 趟（空表 ${empty}，站名无法识别 ${dropped}），车站 ${out.meta.stationCount}，城市 ${out.meta.cityCount}，缺经纬度 ${geoMiss}`
   );
+  console.log(
+    `带开行星期限制 ${withM} 趟，其余 ${trains.length - withM} 趟每天开；基准日 ${baseDateIso || '无'}，日期偏移${daysReliable ? '可用' : '不可用（按每天开处理）'}`
+  );
+  if (winFrom) console.log(`数据窗口 ${winFrom} ~ ${winTo}`);
+  if (unknownNames.size) {
+    const list = [...unknownNames].slice(0, 20).join('、');
+    console.log(`邻站补位 ${unknownNames.size} 个站名：${list}${unknownNames.size > 20 ? ' …' : ''}`);
+  }
+  console.log('app.json', (size / 1024 / 1024).toFixed(2), 'MB');
 }
 
 main().catch((e) => {

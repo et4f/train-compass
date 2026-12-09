@@ -232,6 +232,9 @@ function findTransfers(fromPlace, toPlace) {
 
   return {
     list: picked,
+    // 全枚举的方案总数（同一组车次只算一种接法）。
+    // 列表只展示最快的若干条，这个总数放在说明行里，说明还有多少可选。
+    total: best.size,
     hubs: hubs.map(([city, arr]) => ({ city, n: arr.length, best: arr[0].total })),
     byCity,
   };
@@ -259,9 +262,17 @@ async function boot() {
   bindDayChips();
   bindTrChips();
 
-  $('#snapDate').textContent = (d.meta.baseDate || '')
-    ? `${d.meta.baseDate.slice(0, 4)}/${d.meta.baseDate.slice(4, 6)}/${d.meta.baseDate.slice(6, 8)}`
-    : '—';
+  // 页头显示数据覆盖的日期：优先用 meta.window（哪几天抓的），
+  // 其次用基准日，都没有就显示生成时间，别留一个空占位。
+  const md = (iso) => (iso ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}` : '');
+  const win = d.meta.window;
+  if (win && win.from && win.to) {
+    $('#snapDate').textContent = win.from === win.to ? md(win.from) : `${md(win.from)}–${md(win.to)}`;
+  } else if (d.meta.baseDate) {
+    $('#snapDate').textContent = `${d.meta.baseDate.slice(0, 4)}/${d.meta.baseDate.slice(4, 6)}/${d.meta.baseDate.slice(6, 8)}`;
+  } else {
+    $('#snapDate').textContent = '最新';
+  }
   $('#trainCount').textContent = d.meta.trainCount || d.trains.length;
   $('#cityCount').textContent = Object.keys(d.cities).length;
 
@@ -288,13 +299,19 @@ async function boot() {
 }
 
 /* ---------- 车次类型 ---------- */
+/* chip 的选中态有两个：.on 管视觉，aria-pressed 管语义，改的时候要一起改 */
+function setChip(el, on) {
+  el.classList.toggle('on', on);
+  el.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+
 function bindDayChips() {
   const box = $('#dayChips');
   box.addEventListener('click', (e) => {
     const b = e.target.closest('.chip');
     if (!b) return;
     state.day = Number(b.dataset.d);
-    box.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === b));
+    box.querySelectorAll('.chip').forEach((c) => setChip(c, c === b));
     search();
   });
 }
@@ -325,13 +342,17 @@ function bindTrChips() {
 function syncTrChips() {
   document.querySelectorAll('#trChips .chip').forEach((c) => {
     const k = c.dataset.tr;
-    c.classList.toggle('on', k === 'all' ? state.trSel.size === 4 : state.trSel.has(k));
+    if (k === 'all') {
+      c.classList.toggle('on', state.trSel.size === 4); // 全选是动作，不是开关
+      return;
+    }
+    setChip(c, state.trSel.has(k));
   });
 }
 
 function renderChips(types) {
   $('#typeChips').innerHTML = types
-    .map((t) => `<button class="chip on" type="button" data-t="${t}">${t}</button>`)
+    .map((t) => `<button class="chip on" type="button" data-t="${t}" aria-pressed="true">${t}</button>`)
     .join('');
   $('#typeChips').addEventListener('click', (e) => {
     const b = e.target.closest('.chip');
@@ -340,10 +361,10 @@ function renderChips(types) {
     if (state.types.has(t)) {
       if (state.types.size === 1) return; // 至少留一个
       state.types.delete(t);
-      b.classList.remove('on');
+      setChip(b, false);
     } else {
       state.types.add(t);
-      b.classList.add('on');
+      setChip(b, true);
     }
     search();
   });
@@ -482,21 +503,15 @@ function debounce(fn, ms) {
 }
 
 function syncThemeColor(t) {
-  const m = document.querySelector('meta[name="theme-color"]');
+  const m = document.getElementById('themeColor');
   if (m) m.setAttribute('content', t === 'light' ? '#f2f2f7' : '#000000');
 }
 
 function applyThemeTo(t) {
   syncThemeColor(t);
-  if (t === 'light') {
-    document.documentElement.dataset.theme = 'light';
-    document.body.dataset.theme = 'light';
-    $('#themeBtn').textContent = '🌙 夜间';
-  } else {
-    document.documentElement.removeAttribute('data-theme');
-    document.body.removeAttribute('data-theme');
-    $('#themeBtn').textContent = '☀️ 白天';
-  }
+  document.documentElement.dataset.theme = t === 'light' ? 'light' : 'dark';
+  $('#themeBtn').textContent = t === 'light' ? '🌙 夜间' : '☀️ 白天';
+  $('#themeBtn').setAttribute('aria-label', t === 'light' ? '切换到夜间模式' : '切换到白天模式');
 }
 
 function systemTheme() {
@@ -589,12 +604,6 @@ function search() {
 
   const trRes = findTransfers(PA, PB);
   const tr = trRes.list;
-  let baseArr = Infinity;
-  // 一次换乘方案的绝对到达时刻（首段发车是当天，所以直接 dep1 + total）
-  for (const x of tr) {
-    const a = x.lg.dep1 + x.total;
-    if (a < baseArr) baseArr = a;
-  }
   const sel = state.trSel;
   const wantDirect = sel.has('0');
   const want1 = sel.has('1');
@@ -604,6 +613,8 @@ function search() {
 
   const base = `${state.from} → ${state.to}`;
   const dayTag = state.day ? ` · 周${'一二三四五六日'[state.day - 1]}` : '';
+  // 汇总数字与列表条数保持一致（列表里就是这么多条）。
+  // 换 1 次的全枚举总数放在上面的说明行里，不混进汇总。
   const counts = { d: wantDirect ? out.length : 0, t1: want1 ? tr.length : 0, t2: 0, t3: 0 };
 
   function paintSum(bestDur, pending, n2, n3) {
@@ -636,8 +647,9 @@ function search() {
   if (want1 && trRes.hubs.length) {
     const hubs = trRes.hubs;
     hubFilterCity = state.hub && hubs.some((h) => h.city === state.hub) ? state.hub : '';
+    const more = trRes.total > tr.length ? `，下面列最快的 ${tr.length} 种` : '';
     parts.push(
-      `<div class="sec">换 1 次可经由 ${hubs.length} 个城市中转<span class="sectip">点一下只看该城市</span></div>`
+      `<div class="sec">换 1 次可经由 ${hubs.length} 个城市中转 · 共 ${trRes.total} 种组合${more}<span class="sectip">点一下只看该城市</span></div>`
     );
     parts.push(
       `<div class="chips hubs" id="hubChips">` +
@@ -680,7 +692,7 @@ function search() {
   list.innerHTML = parts.join('');
   paintItems();
   writeURL();
-  if (wantDeep) kickDeep(PA, PB, baseArr, want2, want3, paintSum);
+  if (wantDeep) kickDeep(PA, PB, want2, want3, paintSum);
 }
 
 /** 开行日判断：按上车日（始发日 + 停站累计天数）折算星期 */
@@ -816,15 +828,14 @@ function renderTrip(it) {
 /** 把多段行程渲染成一张卡（2 段或 3 段） */
 
 /** 用标签搜索核算 2 次以上换乘 */
-function multiTransfer(PA, PB, arrLimit) {
+function multiTransfer(PA, PB) {
   if (!window.RS || !PA || !PB) return null;
   if (!DATA._router) {
     DATA._router = window.RS.createRouter(DATA, ST, CIX);
   }
   const r = DATA._router.search(PA.codes, PB.codes, {
     depWin: state.dep, arrWin: state.arr, types: state.types.size ? state.types : null,
-    day: state.day, minSame: MIN_SAME, minDiff: MIN_DIFF, crossStation: true,
-    arrLimit: Number.isFinite(arrLimit) ? arrLimit : Infinity,
+    day: state.day, minSame: MIN_SAME, minDiff: MIN_DIFF,
   });
   const maxLegs = state.trSel.has('3') ? 4 : 3;
   const list = r.journeys.filter((j) => j.legs.length >= 2 && j.legs.length <= maxLegs);
@@ -837,7 +848,7 @@ let workerReq = 0;
 const workerPending = new Map();
 
 /** 取（并初始化）后台计算 Worker；file:// 下不可用，返回 null */
-const DEEP_WORKER_ENABLED = false; // 调试中：Worker 路径尚未通过回归，先走内联
+const DEEP_WORKER_ENABLED = true; // 深度计算放 Worker，主线程不冻结
 function getDeepWorker() {
   if (!DEEP_WORKER_ENABLED) return null;
   if (location.protocol === 'file:') return null;
@@ -890,7 +901,7 @@ function applyMulti(multi, seq, want2, want3, paintSum, tip, prevTip) {
   if (tip && tip.textContent === '正在算换 2 / 3 次…') tip.textContent = prevTip;
 }
 
-function kickDeep(PA, PB, baseArr, want2, want3, paintSum) {
+function kickDeep(PA, PB, want2, want3, paintSum) {
   const seq = ++deepSeq;
   // 先给可见反馈，再让出两帧确保它真的画出来，最后才跑重活
   const tip = document.getElementById('sumTip');
@@ -907,7 +918,7 @@ function kickDeep(PA, PB, baseArr, want2, want3, paintSum) {
       const id = ++workerReq;
       const maxLegs = state.trSel.has('3') ? 4 : 3;
       workerPending.set(id, (res) => {
-        if (!res) return finish(multiTransfer(PA, PB, baseArr));
+        if (!res) return finish(multiTransfer(PA, PB));
         finish({
           list: res.journeys.filter((j) => j.legs.length >= 2 && j.legs.length <= maxLegs),
           ladder: res.ladder,
@@ -919,15 +930,13 @@ function kickDeep(PA, PB, baseArr, want2, want3, paintSum) {
           depWin: state.dep, arrWin: state.arr,
           types: state.types.size ? Array.from(state.types) : null,
           day: state.day, minSame: MIN_SAME, minDiff: MIN_DIFF,
-          crossStation: true,
-          arrLimit: Number.isFinite(baseArr) ? baseArr : Infinity,
         },
       });
       return;
     }
     let multi = null;
     try {
-      multi = multiTransfer(PA, PB, baseArr);
+      multi = multiTransfer(PA, PB);
     } catch (e) {
       return;
     }
@@ -1154,7 +1163,7 @@ function readURL() {
   }
   if (p.get('day')) {
     state.day = Number(p.get('day')) || 0;
-    document.querySelectorAll('#dayChips .chip').forEach((c) => c.classList.toggle('on', Number(c.dataset.d) === state.day));
+    document.querySelectorAll('#dayChips .chip').forEach((c) => setChip(c, Number(c.dataset.d) === state.day));
   }
 }
 

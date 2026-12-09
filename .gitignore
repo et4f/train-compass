@@ -32,3 +32,6 @@ _b_style.css
 style.new.css
 style.css.bak
 *.bak
+
+# 交付副本（与 dist/ 同一份构建产物，不重复入库）
+交付/

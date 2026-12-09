@@ -18,7 +18,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const DATA = path.resolve(import.meta.dirname, '..', 'data');
+const DATA = path.resolve(import.meta.dirname, '..', '..', 'data');
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 // 抓取基准日默认往后推 3 天：2026-11-25 起普速车次改号（T/K → Z/N/V），

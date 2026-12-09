@@ -25,6 +25,7 @@
     types: new Set(),
     maxDur: 16,
     day: 0,
+    dayIdx: 0,
     sort: 'score',
     picked: '',
   };
@@ -94,6 +95,25 @@
 
   const labelOf = (s) => (s >= 90 ? '黄金夜宿' : s >= 78 ? '舒适' : s >= 64 ? '可行' : '将就');
 
+  /* 开行星期判定
+   *
+   *   t.m  这趟车的开行星期数组（1=周一 … 7=周日），缺省或空 = 每天开。
+   *   wd   用户选中的星期（1-7），0 = 不限。
+   *   off  上车站相对本趟车「始发日」往后推的天数（跨零点才有）。
+   *
+   * 选中的星期说的是「上车那天」，而 t.m 描述的是「始发那天」，
+   * 跨零点时两者差 off 天，要先折算回去才比得对。
+   *
+   * （历史数据里的 t.d 是相对基准日的日期偏移，且抓取不完整时恒为 [0]，
+   *   用它筛会把整批车误删，所以这里只认 t.m。）
+   */
+  const runsOn = (t, wd, off) => {
+    if (!wd) return true;
+    if (!Array.isArray(t.m) || !t.m.length) return true;
+    const w = (((wd - 1 - (off || 0)) % 7) + 7) % 7 + 1;
+    return t.m.includes(w);
+  };
+
   /* ---------------- 查询 ---------------- */
   function search() {
     const city = R.city;
@@ -116,18 +136,19 @@
     for (let ti = 0; ti < T.length; ti++) {
       const t = T[ti];
       if (!R.types.has(t.t)) continue;
-      if (Array.isArray(t.d) && !t.d.includes(R.day)) continue;
       const stops = t.s;
       for (let i = 0; i < stops.length; i++) {
         const inI = hubCodes.has(stops[i][0]);
         if (!inI && fromMode) continue;
+        const di = stops[i][2];
+        if (di == null) continue;
+        if (!runsOn(t, R.day, Math.floor(di / 1440))) continue;
         for (let j = i + 1; j < stops.length; j++) {
           const inJ = hubCodes.has(stops[j][0]);
           if (inI === inJ) continue;
           if (fromMode ? !inI : !inJ) continue;
-          const di = stops[i][2];
           const aj = stops[j][1];
-          if (di == null || aj == null) continue;
+          if (aj == null) continue;
 
           const dur = aj - di;
           if (dur < MIN_DUR || dur > R.maxDur * 60) continue;
@@ -228,6 +249,12 @@
     return n;
   };
 
+  /* 读 CSS 里的设计令牌，让 JS 拼出来的样式跟样式表走同一套 */
+  const cssNum = (name, fallback) => {
+    const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+    return Number.isFinite(v) ? v : fallback;
+  };
+
   const cityPoint = (name) => {
     const g = R.data && R.data.geo && R.data.geo[name];
     return g ? project(g[0], g[1]) : null;
@@ -264,6 +291,11 @@
     const routes = el('g');
     const dots = el('g');
     let n = 0;
+    // 连线宽度不按距离算（距离已经由线长表达了，重复编码反而吵），
+    // 改成按「能坐几趟车」分级：车次多的城市连线更粗，范围由样式表令牌给定。
+    const wMin = cssNum('--route-w-min', 2);
+    const wMax = cssNum('--route-w-max', 7);
+    const maxTrains = Math.max(1, ...groups.map((gr) => gr.trains.length));
     for (const gr of groups) {
       const p = cityPoint(gr.city);
       if (!p) continue;
@@ -276,16 +308,25 @@
       if (ny > 0) { nx = -nx; ny = -ny; }
       const cx = (p[0] + dp[0]) / 2 + nx * off;
       const cy = (p[1] + dp[1]) / 2 + ny * off;
+      const ratio = gr.trains.length / maxTrains;
       const path = el('path', {
         class: 'route',
         d: `M${p[0].toFixed(1)} ${p[1].toFixed(1)}Q${cx.toFixed(1)} ${cy.toFixed(1)} ${dp[0].toFixed(1)} ${dp[1].toFixed(1)}`,
-        'stroke-width': Math.max(3, Math.min(9, 9 - len / 260)).toFixed(2),
+        'stroke-width': (wMin + (wMax - wMin) * ratio).toFixed(2),
         'data-city': gr.city,
       });
       path.appendChild(el('title', {})).textContent =
         (fromMode ? `${hub} → ${gr.city}` : `${gr.city} → ${hub}`) + `（${gr.trains.length} 趟）`;
       routes.appendChild(path);
-      dots.appendChild(el('circle', { class: 'dot', cx: p[0], cy: p[1], r: 9, 'data-city': gr.city }));
+      const hit = el('circle', {
+        class: 'dot-hit', cx: p[0], cy: p[1], r: 22,
+        'data-city': gr.city, tabindex: '0', role: 'button',
+        'aria-label': `${gr.city}，${gr.trains.length} 趟车，点一下看详情`,
+      });
+      hit.appendChild(el('title', {})).textContent = `${gr.city}（${gr.trains.length} 趟）`;
+      const dot = el('circle', { class: 'dot', cx: p[0], cy: p[1], r: 9, 'data-city': gr.city, 'aria-hidden': 'true' });
+      dots.appendChild(hit);
+      dots.appendChild(dot);
       n++;
     }
     g.appendChild(routes);
@@ -324,7 +365,28 @@
     const svg = $('#rMap');
     if (!svg) return;
     svg.querySelectorAll('.route').forEach((p) => p.classList.toggle('hot', !!city && p.dataset.city === city));
-    svg.querySelectorAll('.dot').forEach((p) => p.classList.toggle('hot', !!city && p.dataset.city === city));
+    svg.querySelectorAll('.dot, .dot-hit').forEach((p) => p.classList.toggle('hot', !!city && p.dataset.city === city));
+  }
+
+  /* 选中一个城市：地图高亮 + 列表对应卡片高亮并滚过去 */
+  function pickCity(city) {
+    if (!city) return;
+    R.picked = city;
+    const list = $('#rList');
+    let card = null;
+    if (list) {
+      list.querySelectorAll('.rcard').forEach((c) => {
+        const on = c.dataset.city === city;
+        c.classList.toggle('hot', on);
+        if (on) card = c;
+      });
+    }
+    highlight(city);
+    if (card) {
+      const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      card.scrollIntoView({ block: 'nearest', behavior: smooth ? 'smooth' : 'auto' });
+      paintCardWx(card);
+    }
   }
 
   const WX = { key: 'compass-wx', ttl: 30 * 60 * 1000 };
@@ -444,26 +506,50 @@
   }
 
   /* ---------------- 初始化 ---------------- */
+
+  /* 数据基准日（YYYYMMDD）之后的第 i 天是几月几号星期几。
+   * 全部用 UTC 算，别用本地时区——否则东八区以外会整体差一天。 */
+  function dayInfo(i) {
+    const meta = R.data && R.data.meta;
+    const base = meta && meta.baseDate ? meta.baseDate : null;
+    let y, mo, d;
+    if (base && base.length === 8) {
+      y = Number(base.slice(0, 4));
+      mo = Number(base.slice(4, 6)) - 1;
+      d = Number(base.slice(6, 8));
+    } else {
+      const n = new Date();
+      y = n.getFullYear();
+      mo = n.getMonth();
+      d = n.getDate();
+    }
+    const t = Date.UTC(y, mo, d + i);
+    const dt = new Date(t);
+    const dow = dt.getUTCDay() === 0 ? 7 : dt.getUTCDay();
+    return {
+      md: `${dt.getUTCMonth() + 1}/${dt.getUTCDate()}`,
+      dow,
+      key: `${dt.getUTCFullYear()}-${dt.getUTCMonth() + 1}-${dt.getUTCDate()}`,
+    };
+  }
+
   function buildDayOptions() {
     const sel = $('#rDay');
-    const meta = R.data && R.data.meta;
-    const base = meta && meta.baseDate ? Date.parse(`${meta.baseDate.slice(0, 4)}-${meta.baseDate.slice(4, 6)}-${meta.baseDate.slice(6, 8)}T00:00:00+08:00`) : Date.now();
     const WD = ['日', '一', '二', '三', '四', '五', '六'];
     // 「今天」按真实当天算，不能拿数据起始日冒充
     const now = new Date();
     const todayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
     const opts = [];
     for (let i = 0; i < 7; i++) {
-      const d = new Date(base + i * 86400000);
-      const md = `${d.getMonth() + 1}/${d.getDate()}`;
-      const w = WD[d.getDay()];
-      const dow = d.getDay() === 0 ? 7 : d.getDay();
-      const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-      const mark = key === todayKey ? '今天 · ' : '';
-      opts.push(`<option value="${dow}">${mark}${md} 周${w}</option>`);
+      const info = dayInfo(i);
+      const mark = info.key === todayKey ? '今天 · ' : '';
+      // value 用「第几天」而不是星期几：同一周里星期几与日期一一对应，
+      // 但存日期才能在换基准日时保持选中项不变。
+      opts.push(`<option value="${i}">${mark}${info.md} 周${WD[info.dow - 1]}</option>`);
     }
     sel.innerHTML = opts.join('');
-    sel.value = String(R.day || 1);
+    sel.value = String(R.dayIdx);
+    R.day = dayInfo(R.dayIdx).dow;
   }
 
   function bind() {
@@ -480,7 +566,7 @@
     const groups = GROUPS.map(([name, codes]) => [name, codes.filter((c) => present.has(c))]).filter(([, cs]) => cs.length);
     R.types = new Set([...present]);
     $('#rTypes').innerHTML = groups
-      .map(([name, cs]) => `<button class="chip on" type="button" data-g="${cs.join(',')}" title="${cs.join(' / ')}">${name}</button>`)
+      .map(([name, cs]) => `<button class="chip on" type="button" data-g="${cs.join(',')}" aria-pressed="true" title="${cs.join(' / ')}">${name}</button>`)
       .join('');
 
     $('#rHot').innerHTML = HOT.filter((c) => names.includes(c))
@@ -493,8 +579,9 @@
       const cs = b.dataset.g.split(',');
       const on = cs.every((c) => R.types.has(c));
       cs.forEach((c) => (on ? R.types.delete(c) : R.types.add(c)));
-      b.classList.toggle('on', !on);
       if (!R.types.size) cs.forEach((c) => R.types.add(c));
+      b.classList.toggle('on', !on);
+      b.setAttribute('aria-pressed', on ? 'false' : 'true');
       search();
     });
 
@@ -507,7 +594,12 @@
       const b = e.target.closest('[data-m]');
       if (!b) return;
       R.mode = b.dataset.m;
-      $('#cityMode').querySelectorAll('.seg').forEach((s) => s.classList.toggle('on', s === b));
+      $('#cityMode').querySelectorAll('.seg').forEach((s) => {
+        const on = s === b;
+        s.classList.toggle('on', on);
+        s.setAttribute('aria-selected', on ? 'true' : 'false');
+        s.tabIndex = on ? 0 : -1;
+      });
       R.picked = '';
       search();
     });
@@ -530,7 +622,8 @@
     });
 
     $('#rDay').addEventListener('change', (e) => {
-      R.day = Number(e.target.value);
+      R.dayIdx = Number(e.target.value) || 0;
+      R.day = dayInfo(R.dayIdx).dow;
       search();
     });
     $('#rMaxDur').addEventListener('change', (e) => {
@@ -558,11 +651,25 @@
     $('#rList').addEventListener('click', (e) => {
       const card = e.target.closest('.rcard');
       if (!card) return;
-      R.picked = card.dataset.city;
-      $('#rList').querySelectorAll('.rcard').forEach((c) => c.classList.toggle('hot', c === card));
-      highlight(card.dataset.city);
-      paintCardWx(card);
+      pickCity(card.dataset.city);
     });
+
+    // 地图上的城市点也是入口：点一下等价于点那张卡片
+    const map = $('#rMap');
+    if (map) {
+      map.addEventListener('click', (e) => {
+        const dot = e.target.closest('.dot, .dot-hit');
+        if (!dot) return;
+        pickCity(dot.dataset.city);
+      });
+      map.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const dot = e.target.closest('.dot-hit');
+        if (!dot) return;
+        e.preventDefault();
+        pickCity(dot.dataset.city);
+      });
+    }
   }
 
   function init(d) {

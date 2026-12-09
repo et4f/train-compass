@@ -11,8 +11,7 @@
     <meta property="og:url" content="https://et4f.github.io/train-compass/" />
     <meta property="og:image" content="https://et4f.github.io/train-compass/screenshot.png" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" id="themeColor" content="#000000" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%AD%3C/text%3E%3C/svg%3E" />
     <script>
       // 首屏前定主题：系统偏好优先，URL / 本地设置可覆盖
@@ -21,11 +20,15 @@
           var q = new URLSearchParams(location.search).get('theme');
           var s = localStorage.getItem('compass-theme');
           var t = q || s || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-          document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+          t = t === 'light' ? 'light' : 'dark';
+          document.documentElement.setAttribute('data-theme', t);
+          // 浏览器色条必须跟实际主题走，不能靠 media 猜
+          var m = document.getElementById('themeColor');
+          if (m) m.setAttribute('content', t === 'light' ? '#f2f2f7' : '#000000');
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="style.css?v=12090955" />
+    <link rel="stylesheet" href="style.css?v=12091140" />
   </head>
   <body>
     <div class="wrap">
@@ -47,14 +50,14 @@
           </div>
         </div>
 
-        <div class="segmented" id="tabbar" role="tablist">
-          <button class="seg on" type="button" data-tab="city" role="tab">看一座城</button>
-          <button class="seg" type="button" data-tab="pair" role="tab">看两座城</button>
+        <div class="segmented" id="tabbar" role="tablist" aria-label="视图">
+          <button class="seg on" type="button" data-tab="city" role="tab" id="tab-city" aria-controls="view-city" aria-selected="true">看一座城</button>
+          <button class="seg" type="button" data-tab="pair" role="tab" id="tab-pair" aria-controls="view-pair" aria-selected="false">看两座城</button>
         </div>
       </header>
 
       <!-- ================= 看一座城（夜宿火车） ================= -->
-      <section class="view" id="view-city">
+      <section class="view" id="view-city" role="tabpanel" aria-labelledby="tab-city">
         <p class="intro">
           选一座城市，看一夜火车能把你带到哪些城市。默认只列傍晚发车、第二天清晨到达的班次，时间窗可以自己调。
         </p>
@@ -64,9 +67,9 @@
             <span>查询</span>
           </div>
           <div class="group-body">
-            <div class="segmented small" id="cityMode" role="tablist">
-              <button class="seg on" type="button" data-m="from">从这儿出发</button>
-              <button class="seg" type="button" data-m="to">到这儿来</button>
+            <div class="segmented small" id="cityMode" role="tablist" aria-label="方向">
+              <button class="seg on" type="button" data-m="from" role="tab" aria-selected="true">从这儿出发</button>
+              <button class="seg" type="button" data-m="to" role="tab" aria-selected="false">到这儿来</button>
             </div>
 
             <div class="field">
@@ -147,7 +150,7 @@
       </section>
 
       <!-- ================= 看两座城（车次罗盘） ================= -->
-      <section class="view" id="view-pair" hidden>
+      <section class="view" id="view-pair" role="tabpanel" aria-labelledby="tab-pair" hidden>
         <p class="intro">
           给出发地和目的地，再各给一个时间窗，列出所有对得上的车次。没有直达的会算换乘，标出在哪个站换、等多久。
         </p>
@@ -201,25 +204,25 @@
             </div>
             <div class="field">
               <span class="f-label">星期</span>
-              <div class="chips" id="dayChips">
-                <button class="chip on" type="button" data-d="0">全部</button>
-                <button class="chip" type="button" data-d="1">一</button>
-                <button class="chip" type="button" data-d="2">二</button>
-                <button class="chip" type="button" data-d="3">三</button>
-                <button class="chip" type="button" data-d="4">四</button>
-                <button class="chip" type="button" data-d="5">五</button>
-                <button class="chip" type="button" data-d="6">六</button>
-                <button class="chip" type="button" data-d="7">日</button>
+              <div class="chips" id="dayChips" role="group" aria-label="按星期筛选">
+                <button class="chip on" type="button" data-d="0" aria-pressed="true">全部</button>
+                <button class="chip" type="button" data-d="1" aria-pressed="false">一</button>
+                <button class="chip" type="button" data-d="2" aria-pressed="false">二</button>
+                <button class="chip" type="button" data-d="3" aria-pressed="false">三</button>
+                <button class="chip" type="button" data-d="4" aria-pressed="false">四</button>
+                <button class="chip" type="button" data-d="5" aria-pressed="false">五</button>
+                <button class="chip" type="button" data-d="6" aria-pressed="false">六</button>
+                <button class="chip" type="button" data-d="7" aria-pressed="false">日</button>
               </div>
             </div>
             <div class="field">
               <span class="f-label">换乘</span>
-              <div class="chips" id="trChips">
+              <div class="chips" id="trChips" role="group" aria-label="换乘次数">
                 <button class="chip mini" type="button" data-tr="all">全选</button>
-                <button class="chip on" type="button" data-tr="0">直达</button>
-                <button class="chip on" type="button" data-tr="1">换 1 次</button>
-                <button class="chip" type="button" data-tr="2">换 2 次</button>
-                <button class="chip" type="button" data-tr="3">换 3 次</button>
+                <button class="chip on" type="button" data-tr="0" aria-pressed="true">直达</button>
+                <button class="chip on" type="button" data-tr="1" aria-pressed="true">换 1 次</button>
+                <button class="chip" type="button" data-tr="2" aria-pressed="false">换 2 次</button>
+                <button class="chip" type="button" data-tr="3" aria-pressed="false">换 3 次</button>
               </div>
             </div>
             <p class="f-hint">时间窗可以跨零点，出发设 22:00–02:00 也算。城市名、车站名都能填。</p>
@@ -242,7 +245,7 @@
           <div class="group-head"><span>说明</span></div>
           <div class="group-body tight">
             <div class="note"><b>怎么用</b>填始发地、目的地，再按需要收窄两个时间窗，留空即全天。城市名和车站名都能填——填「北京」会把北京、北京西、北京南、北京丰台一起找，填「北京南」就只查这一个站。</div>
-            <div class="note"><b>换乘</b>同站至少留 20 分钟、同城换站至少留 60 分钟，等车超过 6 小时的不列。换 1 次是全枚举、一条不丢；换 2 / 3 次是多轮标签搜索，快，但不保证全局最优。</div>
+            <div class="note"><b>换乘</b>同站至少留 20 分钟、同城换站至少留 60 分钟，等车超过 6 小时的不列。换 1 次是全枚举、一条不丢；换 2 / 3 次用多轮标签搜索，比全枚举快，但特别绕路的组合可能漏掉。</div>
             <div class="note"><b>夜宿</b>发车在傍晚区间、到达在清晨区间、且跨过零点才算「在车上睡一晚」。夜宿指数＝发车时间 34% ＋ 抵达时间 40% ＋ 车上时长 26%。</div>
             <div class="note"><b>数据</b>来自 12306 公开时刻表，每天更新一次，为运行图计划时刻。覆盖高速（G）、动集（D）、城际（C）、市郊（S）、普速（Z/N/V）与旅游（Y）。</div>
             <div class="note"><b>没有票价</b>票价按区间算、按车次浮动，得现查才有准确值，这一版不提供。</div>
@@ -274,8 +277,8 @@
       </div>
     </div>
     <button class="totop" id="toTop" type="button" aria-label="回到顶部" hidden>↑</button>
-    <script src="search.js?v=12090955"></script>
-    <script src="radar.js?v=12090955"></script>
-    <script src="app.js?v=12090955"></script>
+    <script src="search.js?v=12091140"></script>
+    <script src="radar.js?v=12091140"></script>
+    <script src="app.js?v=12091140"></script>
   </body>
 </html>

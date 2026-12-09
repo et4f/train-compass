@@ -24,7 +24,8 @@ self.onmessage = (e) => {
     try {
       const opt = Object.assign({}, m.opt);
       if (opt.types) opt.types = new Set(opt.types);
-      if (opt.arrLimit === null) opt.arrLimit = Infinity;
+      // Infinity 能被结构化克隆完整保留，这里只兜住 null / undefined
+      if (opt.arrLimit == null) opt.arrLimit = Infinity;
       const r = router.search(m.a, m.b, opt);
       self.postMessage({ type: 'result', id: m.id, journeys: r.journeys, ladder: r.ladder });
     } catch (err) {

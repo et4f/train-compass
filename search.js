@@ -22,7 +22,6 @@
     const N = trains.length;
 
     // ---- 每站发车事件，按「当天时刻」排序 ----
-    const dep = new Int32Array(N * 32); // 这里不用，占位避免误用
     const byStation = new Map();        // 站码 -> [{ti, si, t}]  t = 当天发车分钟
     for (let ti = 0; ti < N; ti++) {
       const s = trains[ti].s;
@@ -103,8 +102,8 @@
      * 核心搜索
      * @param {Set<string>} fromCodes 起点站码集合
      * @param {Set<string>} toCodes   终点站码集合
-     * @param {object} opt { depWin, arrWin, types, day, allowDirect }
-     * @returns {{ ladder, journeys, labels }}
+     * @param {object} opt { depWin, arrWin, types, day, minSame, minDiff, arrLimit }
+     * @returns {{ ladder, journeys, perRound }}
      */
     function search(fromCodes, toCodes, opt) {
       const types = opt.types || null;
@@ -113,14 +112,17 @@
       const { toJ, toA } = destIndex(toCodes);
 
       // labels: 站码 -> [{arr, boardings, prev}]，prev = {code, trip, si, k, depAbs, arrAbs}
-      const keep = new Map();
       const perRound = []; // perRound[r] = Map(站码 -> [labels])
 
-      const minTransfer = (fromCode, toCode) => {
-        if (fromCode === toCode) return opt.minSame;
-        const a = ST[fromCode], b = ST[toCode];
-        return a && b && a[1] === b[1] ? opt.minDiff : opt.minOther;
-      };
+      // 同站换乘的最短间隔。同城异站走 cityDep 那条路，间隔是 opt.minDiff。
+      const minSame = Number.isFinite(opt.minSame) ? opt.minSame : 0;
+      const minDiff = Number.isFinite(opt.minDiff) ? opt.minDiff : minSame;
+
+      // 到达时刻上限（绝对分钟）。opt.arrLimit 是额外的收紧条件，
+      // 无论给不给，最终都不会超过 HORIZON（3 天）。
+      const arrLimit = Number.isFinite(opt.arrLimit)
+        ? Math.min(opt.arrLimit, HORIZON)
+        : HORIZON;
 
       const push = (code, label, bucket) => {
         if (label.arr > arrLimit) return false;
@@ -141,34 +143,9 @@
         return next.includes(label);
       };
 
-      // 同城异站：同一城市其它车站也能「到」，代价是多花的换站时间
-      const cityStations = new Map(); // 城市 -> [站码]
-      for (const code of Object.keys(ST)) {
-        const c = ST[code][1];
-        let a = cityStations.get(c);
-        if (!a) cityStations.set(c, (a = []));
-        a.push(code);
-      }
-      function spreadCities(bucket, r) {
-        if (!opt.crossStation) return;
-        const add = [];
-        for (const [code, labels] of bucket) {
-          const info = ST[code];
-          if (!info) continue;
-          const sibs = cityStations.get(info[1]);
-          if (!sibs || sibs.length < 2) continue;
-          for (const L of labels) {
-            for (const sc of sibs) {
-              if (sc === code) continue;
-              add.push([sc, {
-                arr: L.arr, start: L.start, boardings: L.boardings,
-                prev: L.prev, gapFrom: code,
-              }]);
-            }
-          }
-        }
-        for (const [sc, L] of add) push(sc, L, bucket);
-      }
+      // 同城异站换乘不用额外扩散：cityDep 已经把该城市所有车站的发车
+      // 事件收在一起，换到同城别的站时按 opt.minDiff 扣时间即可
+      // （见下面 needGap 的判断），所以不需要 spreadCities。
 
       // 开行日按「上车日」算：始发日 + 该站累计天数，再折算回星期
       const boardingDay = (minAbs) => {
@@ -182,8 +159,6 @@
       };
 
       // ---- 第 1 轮：从起点站上车 ----
-      const arrLimit = Number.isFinite(opt.arrLimit) ? opt.arrLimit : HORIZON;
-
       const r1 = new Map();
       for (const fc of fromCodes) {
         eachDeparture(fc, 0, (e, absDep) => {
@@ -216,8 +191,8 @@
           const city = ST[code] ? ST[code][1] : null;
           if (!city) continue;
           for (const L of labels) {
-            eachCityDeparture(city, L.arr + minTransfer(code, code), (e, absDep) => {
-              const needGap = e.code === code ? minTransfer(code, code) : opt.minDiff;
+            eachCityDeparture(city, L.arr + minSame, (e, absDep) => {
+              const needGap = e.code === code ? minSame : minDiff;
               if (absDep - L.arr < needGap) return;
               if (absDep - L.arr > MAX_WAIT) return false;
               const t = trains[e.ti];

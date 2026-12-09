@@ -20,6 +20,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # 抓取管线要读历史基线，浅克隆会让 git log / diff 失效
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -75,6 +78,16 @@ jobs:
             console.log(`列车 ${n} / 车站 ${s} / 城市 ${c} / geo ${Object.keys(d.geo || {}).length}`);
             if (n < 8000) { console.error("::error::车次数量异常偏少，拒绝发布"); process.exit(1); }
             if (!d.geo || Object.keys(d.geo).length < 200) { console.error("::error::geo 缺失"); process.exit(1); }
+            // 开行星期：必须是 1..7 的非空数组。字段整体缺失说明构建脚本退化了，
+            // 前端会静默不过滤星期筛选，属于悄悄坏掉，必须拦住。
+            const withM = d.trains.filter(t => t.m).length;
+            console.log(`带开行星期限制 ${withM} 趟（其余每天开）`);
+            const badM = d.trains.filter(t => t.m && (!Array.isArray(t.m) || !t.m.length || t.m.some(w => !(w >= 1 && w <= 7))));
+            if (badM.length) { console.error(`::error::${badM.length} 趟车的开行星期字段非法`); process.exit(1); }
+            const noStops = d.trains.filter(t => !Array.isArray(t.s) || t.s.length < 2).length;
+            if (noStops) { console.error(`::error::${noStops} 趟车没有经停时刻`); process.exit(1); }
+            const noCode = d.trains.filter(t => !t.c || !t.n).length;
+            if (noCode) { console.error(`::error::${noCode} 趟车缺车次号`); process.exit(1); }
           '
 
       - name: 重建单文件版
@@ -83,7 +96,8 @@ jobs:
       - name: 组装发布目录
         run: |
           rm -rf .pub && mkdir -p .pub/data .pub/dist .pub/assets/fonts
-          cp index.html style.css app.js search.js radar.js README.md LICENSE screenshot.png .pub/
+          # worker-deep.js 是深度换乘的 Worker，漏了它线上会退回主线程算（页面卡住）
+          cp index.html style.css app.js search.js radar.js worker-deep.js README.md LICENSE screenshot.png .pub/
           cp data/app.json .pub/data/
           cp dist/*.zip .pub/dist/
           cp assets/china-standard-map.png .pub/assets/
