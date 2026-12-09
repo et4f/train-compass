@@ -822,6 +822,7 @@ function renderTrip(it) {
     </div>
     <div class="right">
       <div class="dur">${durText(dur)}</div>
+      <div class="fareline">${fareTag(legs)}</div>
       <div class="via">${foot}${maxWait ? ` · 最长等 ${durText(maxWait)}` : ''}</div>
     </div>
   </article>`;
@@ -881,6 +882,90 @@ function getDeepWorker() {
     deepWorker = null;
   }
   return deepWorker;
+}
+
+/* ---------- 票价估算 ----------
+ * 没有 12306 的实时报价，这里按「里程 × 车种费率」估。
+ * 里程用经停城市坐标的折线距离（比首末站直线准得多）。
+ * 高铁各线费率 0.37–0.60 元/km 不等，估算误差约 ±20%；
+ * 动车 0.44–0.47 较稳；普速用铁路递远递减票价表。
+ */
+const GEO = () => (DATA && DATA.geo) || {};
+const R_EARTH = 6371;
+function havKm(a, b) {
+  const A = GEO()[a];
+  const B = GEO()[b];
+  if (!A || !B) return 0;
+  const r = Math.PI / 180;
+  const dp = (B[1] - A[1]) * r;
+  const dl = (B[0] - A[0]) * r;
+  const h = Math.sin(dp / 2) ** 2 + Math.cos(A[1] * r) * Math.cos(B[1] * r) * Math.sin(dl / 2) ** 2;
+  return 2 * R_EARTH * Math.asin(Math.sqrt(h));
+}
+/** 第 i 站到第 j 站的折线里程（km），坐标缺失时退化为 0 */
+function legKm(t, i, j) {
+  const s = t.s;
+  if (!s || i >= j) return 0;
+  let sum = 0;
+  for (let k = i + 1; k <= j && k < s.length; k++) {
+    const a = ST[s[k - 1][0]] ? ST[s[k - 1][0]][1] : null;
+    const b = ST[s[k][0]] ? ST[s[k][0]][1] : null;
+    if (a && b) sum += havKm(a, b);
+  }
+  return sum;
+}
+/** 普速硬座基本票价：铁路递远递减分段费率 */
+function baseFare(km) {
+  const seg = [[200, 0.05861], [500, 0.05233], [1000, 0.04655], [1500, 0.04078], [2500, 0.03589], [1e9, 0.03221]];
+  let total = 0;
+  let prev = 0;
+  for (const [up, rate] of seg) {
+    if (km <= prev) break;
+    const take = Math.min(km, up) - prev;
+    total += take * rate;
+    prev = up;
+  }
+  return total;
+}
+const FARE_RATE = {
+  G: { seat: '二等座', k: 0.5 },
+  C: { seat: '二等座', k: 0.5 },
+  D: { seat: '二等座', k: 0.45 },
+};
+/** 单段票价估算：{ km, seat, price } */
+function fareOf(t, i, j) {
+  const km = legKm(t, i, j);
+  if (!km) return null;
+  const r = FARE_RATE[t.t];
+  if (r) {
+    return { km, seat: r.seat, price: Math.round(km * r.k / 5) * 5 }; // 5 元取整
+  }
+  const p = baseFare(km) * 2.25; // 硬座（含加快/空调的近似倍率）
+  return { km, seat: '硬座', price: Math.round(p / 0.5) * 0.5 };
+}
+/** 整条行程票价：多段相加 */
+function tripFare(legs) {
+  let sum = 0;
+  let km = 0;
+  const names = [];
+  for (const g of legs) {
+    const s = g.train.s;
+    const bi = s.findIndex((x) => x[0] === g.boardCode);
+    const ai = s.findIndex((x) => x[0] === g.alightCode);
+    if (bi < 0 || ai <= bi) continue;
+    const f = fareOf(g.train, bi, ai);
+    if (!f) continue;
+    sum += f.price;
+    km += f.km;
+    if (!names.includes(f.seat)) names.push(f.seat);
+  }
+  if (!sum) return null;
+  return { price: sum, km: Math.round(km), seat: names.join(' + ') };
+}
+function fareTag(legs) {
+  const f = tripFare(legs);
+  if (!f) return '';
+  return `<span class="fare" title="按折线里程 ${f.km} km 估算，误差约 ±20%">≈¥${f.price}<em>${f.seat}</em></span>`;
 }
 
 /** 把 search 结果并进列表（worker 与内联两条路共用） */

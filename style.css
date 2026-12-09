@@ -1603,3 +1603,21 @@ input[type="time"]:focus,
     color: #000;
   }
 }
+
+/* 票价估算 */
+.fareline { margin-top: 2px; }
+.fare {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+}
+.fare em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--label-2);
+}
