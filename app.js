@@ -1,9 +1,9 @@
 /* 车次罗盘 —— 按「始发地 / 目的地 / 出发时间窗 / 到达时间窗」筛直达车次 */
 
 const TYPE_NAME = {
-  X: '高速', G: '高速', T: '高速', K: '高速',
+  X: '高速', G: '高速', T: '特快', K: '快速',
   D: '动集', C: '城际', S: '市郊',
-  Z: '普速', N: '普速', V: '普速', Y: '旅游',
+  Z: '直达', N: '管内', V: '普速', Y: '旅游',
   L: '临时',
 };
 const ORDER = ['X', 'G', 'T', 'K', 'D', 'C', 'S', 'Z', 'N', 'V', 'Y'];
@@ -1287,6 +1287,20 @@ function readURL() {
     document.querySelectorAll('#dayChips .chip').forEach((c) => setChip(c, Number(c.dataset.d) === state.day));
   }
 }
+
+/** 给「看一座城」用的票价查询：按车次号 + 起讫站码算，保证两处口径一致 */
+window.__fareFor = (code, fromCode, toCode) => {
+  const t = trainIndexOf().get(String(code || '').toUpperCase());
+  if (!t) return null;
+  const s = t.s;
+  const bi = s.findIndex((x) => x[0] === fromCode);
+  let ai = -1;
+  for (let k = bi + 1; k < s.length; k++) if (s[k][0] === toCode) { ai = k; break; }
+  if (bi < 0 || ai <= bi) return null;
+  const f = fareOf(t, bi, ai);
+  if (!f) return null;
+  return { price: Math.round(f.price), km: Math.round(f.km), seat: f.seat };
+};
 
 boot().catch((e) => {
   document.querySelector('#list').innerHTML =

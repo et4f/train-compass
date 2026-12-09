@@ -349,6 +349,24 @@ async function main() {
     else geoMiss++;
   }
 
+  // 2026 车次编排改革期间，12306 会同时返回旧号（如 K1507）与新号（如 V1507），
+  // 两者经停与时刻完全一致。同一趟车只留一个号，优先新号。
+  const PREF = { G: 6, D: 6, C: 6, S: 6, X: 6, Z: 5, V: 5, Y: 4, K: 3, T: 2, N: 1 };
+  const seenSeq = new Map();
+  let renamedDup = 0;
+  for (const t of trains) {
+    const key = t.s.map((x) => x.join(':')).join('|');
+    const prev = seenSeq.get(key);
+    if (!prev) { seenSeq.set(key, t); continue; }
+    renamedDup++;
+    if ((PREF[t.t] || 0) > (PREF[prev.t] || 0)) seenSeq.set(key, t);
+  }
+  if (renamedDup) {
+    trains.length = 0;
+    trains.push(...seenSeq.values());
+    console.log(`去重：${renamedDup} 趟存在新旧两个号，已各留一个`);
+  }
+
   trains.sort((a, b) => a.n.localeCompare(b.n));
 
   const byType = {};

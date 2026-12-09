@@ -1623,3 +1623,6 @@ input[type="time"]:focus,
 }
 
 .tq input:disabled { cursor: progress; }
+
+/* 城市视图行内的票价 */
+.rc-fare { margin-left: 6px; color: var(--label-2); font-variant-numeric: tabular-nums; }

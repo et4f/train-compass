@@ -10,9 +10,9 @@
 
   // 2026 版《列车车次编排规定》
   const TYPE_NAME = {
-    X: '高速', G: '高速', T: '高速', K: '高速',
+    X: '高速', G: '高速', T: '特快', K: '快速',
     D: '动集', C: '城际', S: '市郊',
-    Z: '普速', N: '普速', V: '普速', Y: '旅游', L: '临时',
+    Z: '直达', N: '管内', V: '普速', Y: '旅游', L: '临时',
   };
   const HOT = ['北京', '上海', '广州', '成都', '西安', '乌鲁木齐', '哈尔滨', '昆明'];
 
@@ -170,6 +170,8 @@
             toSt: st[stops[j][0]][0],
             code: t.c,
             type: t.t,
+            fromCode: stops[i][0],
+            toCode: stops[j][0],
             dep: depMod,
             arr: arrMod,
             dur,
@@ -224,7 +226,7 @@
               <span class="rc-time">${hhmm(t.dep)}</span>
               <span class="rc-arrow">→</span>
               <span class="rc-time">${hhmm(t.arr)}</span>
-              <span class="rc-meta">${durText(t.dur)} · ${esc(TYPE_NAME[t.type] || t.type)}</span>
+              <span class="rc-meta">${durText(t.dur)} · ${esc(TYPE_NAME[t.type] || t.type)}${fareBit(t)}</span>
             </div>`
           )
           .join('');
@@ -240,6 +242,17 @@
         </div>`;
       })
       .join('');
+  }
+
+  /* 票价估算：复用 app.js 暴露的同一套里程与费率，保证两处数字一致 */
+  function fareBit(t) {
+    const f = window.__fareFor && window.__fareFor(t.code, t.fromCode, t.toCode);
+    if (!f) return '';
+    // 夜宿场景看的是卧铺：普速按硬卧（硬座 ×1.75）显示，动车本来就是二等座
+    const sleeper = f.seat === '硬座';
+    const seat = sleeper ? '硬卧' : f.seat;
+    const price = sleeper ? Math.round((f.price * 1.75) / 0.5) * 0.5 : f.price;
+    return `<span class="rc-fare" title="按折线里程 ${f.km} km 估算，误差约 ±30%">${seat} ≈¥${price}</span>`;
   }
 
   /* ---------------- 地图 ---------------- */
