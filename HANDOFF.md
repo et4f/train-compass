@@ -1,3 +1,10 @@
+> **状态更新（2026-12-09）**：本文第 4 节记录的 Worker 卡点**已解决并上线**。
+> 根因是 `arrLimit: null`（`Infinity` 过结构化克隆变成 `null`）在 Worker 里抛错，
+> 而主线程 `onmessage` 只处理 `result`/`ready`，`error` 分支没接住，所以表现成「消息发出去没有回应」。
+> 修复：`7b02f93`（Worker 端 `arrLimit === null → Infinity`）、`0bb8563`（主线程补 12 秒超时兜底、
+> 计算中不再误显示「没有车次」）。第 3 节表里第 2 条的状态以最新提交为准。
+> 线上版本 `?v=12091302`，回归 6 组可经 `BASE_URL=https://et4f.github.io/train-compass node scripts/regress.mjs` 验证。
+
 # 车次罗盘 · 交接说明（2026-12-09）
 
 给接手的 agent：这份文档包含当前状态、正在卡住的地方、我准备怎么改、以及「做完」的判定标准。读完再动手。

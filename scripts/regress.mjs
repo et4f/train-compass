@@ -20,7 +20,7 @@ const EDGE =
   process.env.EDGE ||
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const PORT = process.env.PORT || 8812;
-const BASE = `http://127.0.0.1:${PORT}`;
+const BASE = process.env.BASE_URL || `http://127.0.0.1:${PORT}`; // 传 BASE_URL 可直接验线上
 const CASES = [
   ['上海', '拉萨', 'tr=2'],
   ['北京', '乌鲁木齐', 'tr=2'],
