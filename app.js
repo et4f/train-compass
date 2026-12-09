@@ -1106,8 +1106,12 @@ function openTrain(raw) {
   modal.hidden = false;
   lastFocus = document.activeElement;
   document.body.style.overflow = 'hidden';
-  const btn = modal.querySelector('.tm-x');
-  if (btn) btn.focus();
+  // 焦点给面板本身，不要给关闭按钮：
+  // 某些浏览器（Safari / 部分内嵌内核）回车是在 keyup 时才「点击」聚焦元素，
+  // 若此刻焦点落在 ✕ 上，弹窗会在松手的瞬间被自己关掉——表现就是「输入框清空了但没弹窗」。
+  const panel = modal.querySelector('.tm-panel');
+  const focusTarget = panel || modal.querySelector('.tm-x');
+  if (focusTarget) setTimeout(() => focusTarget.focus(), 0);
   return true;
 }
 let lastFocus = null;
