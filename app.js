@@ -844,11 +844,14 @@ function getDeepWorker() {
   if (deepWorker) return deepWorker;
   try {
     deepWorker = new Worker('worker-deep.js');
-    const payload = { trains: DATA.trains, meta: DATA.meta };
+    const payload = {};
+    for (const k of Object.keys(DATA)) if (k !== '_router') payload[k] = DATA[k];
     deepWorker.postMessage({ type: 'init', data: payload, st: ST, cix: CIX });
     deepWorker.onmessage = (e) => {
       const m = e.data || {};
+      if (m.type === 'init-error') { window.__deepErr = m.message; return; }
       if (m.type !== 'result' && m.type !== 'error') return;
+      if (m.type === 'error') window.__deepErr = m.message;
       const cb = workerPending.get(m.id);
       if (!cb) return;
       workerPending.delete(m.id);
