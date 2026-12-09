@@ -832,6 +832,61 @@ function multiTransfer(PA, PB, arrLimit) {
 }
 
 let deepSeq = 0;
+let deepWorker = null;
+let workerReq = 0;
+const workerPending = new Map();
+
+/** 取（并初始化）后台计算 Worker；file:// 下不可用，返回 null */
+const DEEP_WORKER_ENABLED = false; // 调试中：Worker 路径尚未通过回归，先走内联
+function getDeepWorker() {
+  if (!DEEP_WORKER_ENABLED) return null;
+  if (location.protocol === 'file:') return null;
+  if (deepWorker) return deepWorker;
+  try {
+    deepWorker = new Worker('worker-deep.js');
+    const payload = { trains: DATA.trains, meta: DATA.meta };
+    deepWorker.postMessage({ type: 'init', data: payload, st: ST, cix: CIX });
+    deepWorker.onmessage = (e) => {
+      const m = e.data || {};
+      if (m.type !== 'result' && m.type !== 'error') return;
+      const cb = workerPending.get(m.id);
+      if (!cb) return;
+      workerPending.delete(m.id);
+      cb(m.type === 'result' ? { journeys: m.journeys, ladder: m.ladder } : null);
+    };
+    deepWorker.onerror = () => {
+      for (const cb of workerPending.values()) cb(null);
+      workerPending.clear();
+      deepWorker = null;
+    };
+  } catch (e) {
+    deepWorker = null;
+  }
+  return deepWorker;
+}
+
+/** 把 search 结果并进列表（worker 与内联两条路共用） */
+function applyMulti(multi, seq, want2, want3, paintSum, tip, prevTip) {
+  if (seq !== deepSeq || !state._items) return;
+  let n2 = 0;
+  let n3 = 0;
+  for (const j of multi.list) {
+    const legs = j.legs.length;
+    if (legs === 3 && want2) {
+      state._items.push({ k: 2, j, dep: j.start, arr: j.arr, dur: j.arr - j.start });
+      n2++;
+    } else if (legs === 4 && want3) {
+      state._items.push({ k: 3, j, dep: j.start, arr: j.arr, dur: j.arr - j.start });
+      n3++;
+    }
+  }
+  paintItems();
+  let best = Infinity;
+  for (const it of state._items) if (it.dur < best) best = it.dur;
+  if (paintSum) paintSum(best, { t2: false, t3: false }, n2, n3);
+  if (tip && tip.textContent === '正在算换 2 / 3 次…') tip.textContent = prevTip;
+}
+
 function kickDeep(PA, PB, baseArr, want2, want3, paintSum) {
   const seq = ++deepSeq;
   // 先给可见反馈，再让出两帧确保它真的画出来，最后才跑重活
@@ -840,6 +895,33 @@ function kickDeep(PA, PB, baseArr, want2, want3, paintSum) {
   if (tip) tip.textContent = '正在算换 2 / 3 次…';
   requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => {
     if (seq !== deepSeq) return;
+    const finish = (multi) => {
+      if (!multi) return;
+      applyMulti(multi, seq, want2, want3, paintSum, tip, prevTip);
+    };
+    const w = getDeepWorker();
+    if (w) {
+      const id = ++workerReq;
+      const maxLegs = state.trSel.has('3') ? 4 : 3;
+      workerPending.set(id, (res) => {
+        if (!res) return finish(multiTransfer(PA, PB, baseArr));
+        finish({
+          list: res.journeys.filter((j) => j.legs.length >= 2 && j.legs.length <= maxLegs),
+          ladder: res.ladder,
+        });
+      });
+      w.postMessage({
+        type: 'search', id, a: PA.codes, b: PB.codes,
+        opt: {
+          depWin: state.dep, arrWin: state.arr,
+          types: state.types.size ? Array.from(state.types) : null,
+          day: state.day, minSame: MIN_SAME, minDiff: MIN_DIFF,
+          crossStation: true,
+          arrLimit: Number.isFinite(baseArr) ? baseArr : Infinity,
+        },
+      });
+      return;
+    }
     let multi = null;
     try {
       multi = multiTransfer(PA, PB, baseArr);
@@ -848,23 +930,7 @@ function kickDeep(PA, PB, baseArr, want2, want3, paintSum) {
     }
     if (!multi || seq !== deepSeq || !state._items) return;
 
-    let n2 = 0;
-    let n3 = 0;
-    for (const j of multi.list) {
-      const legs = j.legs.length;
-      if (legs === 3 && want2) {
-        state._items.push({ k: 2, j, dep: j.start, arr: j.arr, dur: j.arr - j.start });
-        n2++;
-      } else if (legs === 4 && want3) {
-        state._items.push({ k: 3, j, dep: j.start, arr: j.arr, dur: j.arr - j.start });
-        n3++;
-      }
-    }
-    paintItems();
-    let best = Infinity;
-    for (const it of state._items) if (it.dur < best) best = it.dur;
-    if (paintSum) paintSum(best, { t2: false, t3: false }, n2, n3);
-    if (tip && tip.textContent === '正在算换 2 / 3 次…') tip.textContent = prevTip;
+    finish(multi);
   }, 16)));
 }
 
