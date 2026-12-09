@@ -1167,15 +1167,26 @@ function bindTrainDialog() {
     const go = () => {
       const raw = q.value.trim();
       if (!raw) return;
-      if (openTrain(raw)) {
+      let opened = false;
+      let stale = false;
+      try {
+        opened = openTrain(raw);
+      } catch (err) {
+        // 弹窗节点缺失＝页面还是旧版本，把异常变成一句人话
+        stale = true;
+        console.error('[trainQuery]', err);
+      }
+      if (opened) {
         q.value = '';
         q.blur();
         if (tip) tip.hidden = true;
         return;
       }
-      // 找不到：原地给一句话，不用弹窗打断
+      // 找不到 / 页面过期：原地给一句话，不用弹窗打断
       if (tip) {
-        tip.textContent = `没有「${raw.toUpperCase()}」这趟车`;
+        tip.textContent = stale
+          ? '页面是旧版本，请强制刷新（Ctrl+Shift+R）'
+          : `没有「${raw.toUpperCase()}」这趟车`;
         tip.hidden = false;
         clearTimeout(tipTimer);
         tipTimer = setTimeout(() => { tip.hidden = true; }, 2400);
