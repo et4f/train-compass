@@ -690,6 +690,7 @@ function search() {
 
   parts.push(`<div id="listHead" class="list"></div>`);
   list.innerHTML = parts.join('');
+  deepPending = !!wantDeep;
   paintItems();
   writeURL();
   if (wantDeep) kickDeep(PA, PB, want2, want3, paintSum);
@@ -747,7 +748,9 @@ function paintItems() {
         .slice(0, CAP)
         .map((it) => renderTrip(it))
         .join('') + (items.length > CAP ? `<div class="more">还有 ${items.length - CAP} 个没显示，收紧条件再看。</div>` : '')
-    : `<div class="empty"><span class="big">🛤️</span>这两个城市、这段时间窗里，没有你勾选的这几类车次。</div>`;
+    : deepPending
+      ? `<div class="empty computing"><span class="big">⏳</span>正在算换 2 / 3 次的方案，直达和换 1 次的结果已经出来了。</div>`
+      : `<div class="empty"><span class="big">🛤️</span>这两个城市、这段时间窗里，没有你勾选的这几类车次。</div>`;
 }
 
 function renderTrip(it) {
@@ -843,6 +846,7 @@ function multiTransfer(PA, PB) {
 }
 
 let deepSeq = 0;
+let deepPending = false; // 换 2/3 次是否正在计算（决定空状态怎么显示）
 let deepWorker = null;
 let workerReq = 0;
 const workerPending = new Map();
@@ -894,6 +898,7 @@ function applyMulti(multi, seq, want2, want3, paintSum, tip, prevTip) {
       n3++;
     }
   }
+  deepPending = false;
   paintItems();
   let best = Infinity;
   for (const it of state._items) if (it.dur < best) best = it.dur;
@@ -924,6 +929,11 @@ function kickDeep(PA, PB, want2, want3, paintSum) {
           ladder: res.ladder,
         });
       });
+      setTimeout(() => {
+        if (seq !== deepSeq || !workerPending.has(id)) return;
+        workerPending.delete(id);
+        finish(multiTransfer(PA, PB));
+      }, 12000);
       w.postMessage({
         type: 'search', id, a: PA.codes, b: PB.codes,
         opt: {
@@ -938,9 +948,15 @@ function kickDeep(PA, PB, want2, want3, paintSum) {
     try {
       multi = multiTransfer(PA, PB);
     } catch (e) {
+      deepPending = false;
+      paintItems();
       return;
     }
-    if (!multi || seq !== deepSeq || !state._items) return;
+    if (!multi || seq !== deepSeq || !state._items) {
+      deepPending = false;
+      paintItems();
+      return;
+    }
 
     finish(multi);
   }, 16)));

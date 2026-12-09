@@ -33,7 +33,7 @@
 
 ## 数据
 
-15205 趟车 / 2807 座车站 / 419 座城市，覆盖高速（G）、动集（D）、城际（C）、市郊（S）、普速（Z/N/V）与旅游（Y）。
+16416 趟车 / 2862 座车站 / 419 座城市，覆盖高速（G）、动集（D）、城际（C）、市郊（S）、普速（Z/N/V）与旅游（Y）。
 
 每天只在 [night-train](https://github.com/et4f/night-train) 仓库抓一次 12306，产出一份全量 `full.json` 推到 `data` 分支；本站的 `.github/workflows/sync.yml` 每天 09:30 取那份重建发布。两个站不再各爬一遍。
 
@@ -41,7 +41,7 @@
 
 ```json
 {
-  "meta": { "baseDate": "20261204", "trainCount": 15205 },
+  "meta": { "window": { "from": "2026-12-03", "to": "2026-12-09" }, "trainCount": 16416 },
   "stations": { "BJP": ["北京", "北京"] },
   "cities": { "北京": ["BJP", "BXP", "VNP"] },
   "geo": { "北京": [116.4, 39.9] },
