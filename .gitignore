@@ -18,3 +18,17 @@ _dev/
 data/index.json
 data/index-base.json
 data/schedules/
+
+# 凭据：绝不入库
+.token.txt
+*.token
+
+# 字体子集化中间产物
+.build/
+
+# 调试与临时文件
+_probe_regress.html
+_b_style.css
+style.new.css
+style.css.bak
+*.bak

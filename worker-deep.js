@@ -24,6 +24,7 @@ self.onmessage = (e) => {
     try {
       const opt = Object.assign({}, m.opt);
       if (opt.types) opt.types = new Set(opt.types);
+      if (opt.arrLimit === null) opt.arrLimit = Infinity;
       const r = router.search(m.a, m.b, opt);
       self.postMessage({ type: 'result', id: m.id, journeys: r.journeys, ladder: r.ladder });
     } catch (err) {
