@@ -298,6 +298,9 @@ async function boot() {
   readURL();
   window.dispatchEvent(new CustomEvent('data-ready', { detail: d }));
   search();
+  // 深链接：?train=D94 直接打开这趟车的经停表，省去打字与时序问题
+  const wantTrain = new URLSearchParams(location.search).get('train');
+  if (wantTrain) openTrain(wantTrain);
 }
 
 /* ---------- 车次类型 ---------- */
