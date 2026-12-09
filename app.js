@@ -293,6 +293,8 @@ async function boot() {
   bindTabs();
   bindToTop();
   bindTrainDialog();
+  const tq = $('#trainQuery');
+  if (tq) tq.disabled = false;
   readURL();
   window.dispatchEvent(new CustomEvent('data-ready', { detail: d }));
   search();

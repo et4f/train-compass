@@ -1621,3 +1621,5 @@ input[type="time"]:focus,
   font-weight: 500;
   color: var(--label-2);
 }
+
+.tq input:disabled { cursor: progress; }
