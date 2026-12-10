@@ -17,6 +17,7 @@ _dev/
 # 抓取中间产物
 data/index.json
 data/index-base.json
+data/daymask.json
 data/schedules/
 
 # 凭据：绝不入库
