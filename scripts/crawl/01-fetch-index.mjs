@@ -72,7 +72,10 @@ async function getJSON(url) {
       return await r.json();
     } catch (e) {
       if (i === 5) throw e;
-      const wait = /RATE/.test(e.message) ? backoff * (i + 1) : 500;
+      // 限流（RATE 403/429）：请求节奏问题，短退避即可。
+      // 其余（fetch failed 断连 / 超时 / HTTP 5xx）：网络层故障，通常是
+      // 分钟级事件，500ms 急速重试只会全撞墙——指数退避到 90 秒。
+      const wait = /RATE/.test(e.message) ? backoff * (i + 1) : Math.min(3000 * 2.5 ** i, 90000);
       console.warn(`    ! ${e.message}，${wait}ms 后重试`);
       await sleep(wait);
     }
@@ -111,9 +114,11 @@ async function crawlDay(date, bucket) {
     try {
       await crawl(t);
     } catch (e) {
-      // 撞上限流：冷却 60 秒再试一次，仍失败就跳过这个前缀（保住已经抓到的）
-      console.warn(`    ! ${date} ${t} 中断：${e.message}，冷却 60 秒后重试`);
-      await sleep(60000);
+      // 撞上限流冷却 60 秒；网络层断连（fetch failed）冷却 180 秒——
+      // Runner 出口断连是分钟级事件，60 秒往往不够，冷却完还是死循环。
+      const cool = /RATE/.test(e.message) ? 60000 : 180000;
+      console.warn(`    ! ${date} ${t} 中断：${e.message}，冷却 ${cool / 1000} 秒后重试`);
+      await sleep(cool);
       try {
         await crawl(t);
       } catch (e2) {

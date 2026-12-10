@@ -70,8 +70,9 @@ async function getTimetable(train) {
       return stops.length ? { code: train.code, trainNo: train.trainNo, stops } : null;
     } catch (e) {
       if (i === 5) throw e;
-      const wait = /RATE/.test(e.message) ? backoff * (i + 1) : 800;
-      if (/RATE/.test(e.message)) console.warn(`    ! ${e.message}，退避 ${wait}ms`);
+      // 网络层失败（fetch failed/超时/5xx）指数退避到 90 秒，500/800ms 急速重试撞不上恢复的出口
+      const wait = /RATE/.test(e.message) ? backoff * (i + 1) : Math.min(3000 * 2.5 ** i, 90000);
+      console.warn(`    ! ${e.message}，退避 ${wait}ms`);
       await sleep(wait);
     }
   }
