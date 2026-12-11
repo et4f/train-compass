@@ -25,7 +25,7 @@
     types: new Set(),
     maxDur: 16,
     day: 0,
-    dayIdx: 0,
+    daySel: new Set(), // 选中的日期偏移（0=今天…6=第六天；空 = 不限）
     sort: 'score',
     picked: '',
   };
@@ -132,6 +132,8 @@
     const st = R.data.stations;
     const byCity = new Map();
     const missed = new Map(); // 这天不开、但其他日子开的车（只用于提示）
+    // 选中的日期换成本趟车的「上车日星期」；空选 = 不限
+    const wdSel = [...R.daySel].map((i) => dayInfo(i).dow);
     const T = R.data.trains;
 
     for (let ti = 0; ti < T.length; ti++) {
@@ -143,7 +145,9 @@
         if (!inI && fromMode) continue;
         const di = stops[i][2];
         if (di == null) continue;
-        const runsToday = runsOn(t, R.day, Math.floor(di / 1440));
+        const runsToday = wdSel.length
+          ? wdSel.some((wd) => runsOn(t, wd, Math.floor(di / 1440)))
+          : true;
         for (let j = i + 1; j < stops.length; j++) {
           const inJ = hubCodes.has(stops[j][0]);
           if (inI === inJ) continue;
@@ -567,24 +571,37 @@
     };
   }
 
-  function buildDayOptions() {
-    const sel = $('#rDay');
-    // dow 是 1..7（周一=1，周日=7），标签表必须同序，否则整体错一天
+  /* 出行日期条：全部 + 今天/明天/后天/周X。
+   * 可单选（只看那天）、可多选（并集）、点「全部」= 不限，语义跟换乘条一致。 */
+  function renderDayChips() {
+    const box = $('#rDayChips');
+    if (!box) return;
     const WD = ['一', '二', '三', '四', '五', '六', '日'];
-    // 「今天」按真实当天算，不能拿数据起始日冒充
     const now = new Date();
-    const todayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
-    const opts = [];
+    const keyOf = (n) => `${n.getFullYear()}-${n.getMonth() + 1}-${n.getDate()}`;
+    const todayKey = keyOf(now);
+    // 数据基准日往往比今天晚几天（快照是提前抓的），所以「明天/后天」必须按真实日期比，
+    // 不能按第几个 chip 硬套，否则 12/15 会被写成「明天」。
+    const keyN = (n) => keyOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
+    const nextKey = keyN(1);
+    const afterKey = keyN(2);
+    const all = R.daySel.size === 0;
+    const parts = [
+      `<button class="chip${all ? ' on' : ''}" type="button" data-di="all" aria-pressed="${all}">全部</button>`,
+    ];
     for (let i = 0; i < 7; i++) {
       const info = dayInfo(i);
-      const mark = info.key === todayKey ? '今天 · ' : '';
-      // value 用「第几天」而不是星期几：同一周里星期几与日期一一对应，
-      // 但存日期才能在换基准日时保持选中项不变。
-      opts.push(`<option value="${i}">${mark}${info.md} 周${WD[info.dow - 1]}</option>`);
+      const on = R.daySel.has(i);
+      const pre =
+        info.key === todayKey ? '今天'
+        : info.key === nextKey ? '明天'
+        : info.key === afterKey ? '后天'
+        : `周${WD[info.dow - 1]}`;
+      parts.push(
+        `<button class="chip day${on ? ' on' : ''}" type="button" data-di="${i}" data-wd="${info.dow}" aria-pressed="${on}"><b>${pre}</b><i>${info.md}</i></button>`
+      );
     }
-    sel.innerHTML = opts.join('');
-    sel.value = String(R.dayIdx);
-    R.day = dayInfo(R.dayIdx).dow;
+    box.innerHTML = parts.join('');
   }
 
   function bind() {
@@ -656,9 +673,17 @@
       if (!e.target.closest('#rCity') && !e.target.closest('#rSuggest')) $('#rSuggest').hidden = true;
     });
 
-    $('#rDay').addEventListener('change', (e) => {
-      R.dayIdx = Number(e.target.value) || 0;
-      R.day = dayInfo(R.dayIdx).dow;
+    $('#rDayChips').addEventListener('click', (e) => {
+      const b = e.target.closest('.chip');
+      if (!b) return;
+      if (b.dataset.di === 'all') {
+        R.daySel.clear();
+      } else {
+        const i = Number(b.dataset.di);
+        if (R.daySel.has(i)) R.daySel.delete(i);
+        else R.daySel.add(i);
+      }
+      renderDayChips();
       search();
     });
     $('#rMaxDur').addEventListener('change', (e) => {
@@ -709,7 +734,7 @@
 
   function init(d) {
     R.data = d;
-    buildDayOptions();
+    renderDayChips();
     bind();
 
     const q = new URLSearchParams(location.search).get('rcity');
