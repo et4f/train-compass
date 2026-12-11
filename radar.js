@@ -548,19 +548,13 @@
   /* 数据基准日（YYYYMMDD）之后的第 i 天是几月几号星期几。
    * 全部用 UTC 算，别用本地时区——否则东八区以外会整体差一天。 */
   function dayInfo(i) {
-    const meta = R.data && R.data.meta;
-    const base = meta && meta.baseDate ? meta.baseDate : null;
-    let y, mo, d;
-    if (base && base.length === 8) {
-      y = Number(base.slice(0, 4));
-      mo = Number(base.slice(4, 6)) - 1;
-      d = Number(base.slice(6, 8));
-    } else {
-      const n = new Date();
-      y = n.getFullYear();
-      mo = n.getMonth();
-      d = n.getDate();
-    }
+    // 日期条从「今天」起排，不从数据快照日起排：
+    // 开行判断用的是星期几（t.m），跟快照是哪天抓的无关，
+    // 拿快照日当第一天会让「今晚走哪趟」这种问题根本选不到今天。
+    const n = new Date();
+    const y = n.getFullYear();
+    const mo = n.getMonth();
+    const d = n.getDate();
     const t = Date.UTC(y, mo, d + i);
     const dt = new Date(t);
     const dow = dt.getUTCDay() === 0 ? 7 : dt.getUTCDay();
