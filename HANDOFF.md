@@ -17,7 +17,8 @@
 | 线上 | https://et4f.github.io/train-compass/ |
 | 仓库 | `et4f/train-compass`，`main` 分支存源码，`gh-pages` 分支存发布产物 |
 | 数据 | `data/app.json`，15205 趟车 / 2807 座车站 / 419 座城市，基准日 2026-12-04 |
-| 数据来源 | 另一个仓库 `et4f/night-train` 每天抓 12306，产出 `data` 分支的 `full.json`；本仓库的 `.github/workflows/sync.yml` 每天 09:30 拉取并重建 |
+| 数据来源 | 本仓库自己抓：`.github/workflows/refresh.yml` 每天三档（北京 06:00 / 18:00 / 23:30）跑 `scripts/crawl/01→02→03`。2026-12 起不再依赖 `night-train` 的 `data` 分支之 `full.json` |
+| 维护状态 | **本项目是唯一维护目标**。`et4f/night-train`（夜宿火车）已停止维护，只保留静态站点与老链接；不要再往那边加功能 |
 | 线上版本号 | `?v=12090955`（`index.html` 里的查询串，每次发布要重新生成） |
 
 ### 文件职责
