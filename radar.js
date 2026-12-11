@@ -187,6 +187,8 @@
             arr: arrMod,
             dur,
             score: scoreOf(depMod, arrMod, dur),
+            // 非全周开行的车要把「星期几」带上，全选日期时才不会像凭空出现
+            m: Array.isArray(t.m) && t.m.length && t.m.length < 7 ? t.m.slice() : null,
           };
           const cur = byCity.get(otherCity);
           if (!cur) byCity.set(otherCity, [rec]);
@@ -252,6 +254,7 @@
               <span class="rc-arrow">→</span>
               <span class="rc-time">${hhmm(t.arr)}</span>
               <span class="rc-meta">${durText(t.dur)} · ${esc(TYPE_NAME[t.type] || t.type)}${fareBit(t)}</span>
+              ${t.m ? `<span class="rc-day" title="这趟车只在以下星期开行">每周${t.m.map((w) => '一二三四五六日'[w - 1]).join('')}</span>` : ''}
             </div>`
           )
           .join('');

@@ -1027,6 +1027,17 @@ input[type="time"]:focus,
   color: var(--label-3);
 }
 
+.rtrain .rc-day {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--tint) 14%, transparent);
+  color: var(--tint);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
 .rtrain .rc-meta {
   margin-left: auto;
   color: var(--label-3);
