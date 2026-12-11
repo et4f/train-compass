@@ -19,6 +19,9 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.zip': 'application/zip',
+  // .gz 必须原样发字节：不能带 Content-Encoding，否则浏览器会自动解压，
+  // 页面里的 DecompressionStream 就拿到明文 gzip 魔数对不上，白白走兜底
+  '.gz': 'application/gzip',
 };
 
 createServer(async (req, res) => {

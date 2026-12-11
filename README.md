@@ -45,9 +45,9 @@
 
 ## 数据
 
-16416 趟车 / 2862 座车站 / 419 座城市，覆盖高速（G）、动集（D）、城际（C）、市郊（S）、普速（Z/N/V）与旅游（Y）。
+12930 趟车 / 3314 座车站 / 446 座城市，覆盖高速（G）、动集（D）、城际（C）、市郊（S）、普速（Z/N/V）与旅游（Y）。
 
-每天只在 [night-train](https://github.com/et4f/night-train) 仓库抓一次 12306，产出一份全量 `full.json` 推到 `data` 分支；本站的 `.github/workflows/sync.yml` 每天 09:30 取那份重建发布。两个站不再各爬一遍。
+数据由本仓库自己的 GitHub Actions 抓取：每天北京时间 06:00 / 18:00 / 23:30 三次直接查 12306，合成 `data/app.json`，自动发布到 `gh-pages`（页面）并把源码快照提交回 `main`。三档是为了对冲 GitHub 定时任务延迟和 12306 对 Runner 出口的偶发断连。
 
 `data/app.json` 结构：
 
@@ -89,6 +89,7 @@ URL 参数：`from` `to` `d0` `d1` `a0` `a1` `day` `tr` `sort` `hub` `tab` `rcit
 | `search.js` | 多轮标签搜索核（换乘 ≥2 用） |
 | `assets/china-standard-map.png` | 标准地图底图 |
 | `data/app.json` | 时刻表数据 |
+| `data/app.json.gz` | 发布时生成的 gzip（约省 70% 传输量），页面用 `DecompressionStream` 解压，拿不到就静默退回明文 |
 | `scripts/` | 单文件打包、发布、数据同步 |
 
 ## 已知缺陷

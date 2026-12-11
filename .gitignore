@@ -14,6 +14,9 @@ nohup*.out
 # 本地抓取脚本（依赖本机路径与夜宿火车的车站字典）
 _dev/
 .pub/
+# 发布时现场生成的 gzip（由 scripts/build-gz.mjs 产出，不入库）
+data/app.json.gz
+
 # 抓取中间产物
 data/index.json
 data/index-base.json
@@ -28,6 +31,7 @@ data/schedules/
 .build/
 
 # 调试与临时文件
+_*.mjs
 _probe_regress.html
 _b_style.css
 style.new.css

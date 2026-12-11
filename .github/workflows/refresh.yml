@@ -98,12 +98,16 @@ jobs:
       - name: 重建单文件版
         run: node scripts/build-standalone.mjs
 
+      - name: 生成 gzip 数据
+        run: node scripts/build-gz.mjs
+
       - name: 组装发布目录
         run: |
           rm -rf .pub && mkdir -p .pub/data .pub/dist .pub/assets/fonts
           # worker-deep.js 是深度换乘的 Worker，漏了它线上会退回主线程算（页面卡住）
           cp index.html style.css app.js search.js radar.js worker-deep.js README.md LICENSE screenshot.png .pub/
           cp data/app.json .pub/data/
+          cp data/app.json.gz .pub/data/
           cp dist/*.zip .pub/dist/
           cp assets/china-standard-map.png .pub/assets/
           cp assets/fonts/*.woff2 .pub/assets/fonts/

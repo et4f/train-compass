@@ -241,11 +241,37 @@ function findTransfers(fromPlace, toPlace) {
 }
 
 /* ---------- 启动 ---------- */
+// 首屏瓶颈是 2.8 MB 的 app.json：发布时同时给一份 app.json.gz，
+// 用浏览器原生 DecompressionStream 解压，传输量只剩三分之一。
+// 拿不到 gzip（文件缺失 / 中间层自动解压）就退回明文，功能不受影响。
+async function loadAppData() {
+  if (window.DecompressionStream) {
+    try {
+      const r = await fetch('data/app.json.gz');
+      if (r.ok) {
+        const buf = new Uint8Array(await r.arrayBuffer());
+        // 1f 8b = gzip 魔数：被代理自动解压成明文时放弃这条捷径
+        if (buf[0] === 0x1f && buf[1] === 0x8b) {
+          const text = await new Response(
+            new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))
+          ).text();
+          return JSON.parse(text);
+        }
+      }
+    } catch (e) {
+      /* 解压失败就落到明文 */
+    }
+  }
+  const res = await fetch('data/app.json');
+  return res.json();
+}
+
 async function boot() {
   let d = window.__NIGHT_DATA__;
   if (!d) {
-    const res = await fetch('data/app.json');
-    d = await res.json();
+    const snap = document.querySelector('#snapDate');
+    if (snap) snap.textContent = '读取中';
+    d = await loadAppData();
   }
   DATA = d;
   ST = d.stations;
