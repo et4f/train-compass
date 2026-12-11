@@ -131,6 +131,7 @@
     const hubCodes = new Set(R.data.cities[city]);
     const st = R.data.stations;
     const byCity = new Map();
+    const missed = new Map(); // 这天不开、但其他日子开的车（只用于提示）
     const T = R.data.trains;
 
     for (let ti = 0; ti < T.length; ti++) {
@@ -142,7 +143,7 @@
         if (!inI && fromMode) continue;
         const di = stops[i][2];
         if (di == null) continue;
-        if (!runsOn(t, R.day, Math.floor(di / 1440))) continue;
+        const runsToday = runsOn(t, R.day, Math.floor(di / 1440));
         for (let j = i + 1; j < stops.length; j++) {
           const inJ = hubCodes.has(stops[j][0]);
           if (inI === inJ) continue;
@@ -163,6 +164,12 @@
           const otherCode = fromMode ? stops[j][0] : stops[i][0];
           const otherCity = st[otherCode] && st[otherCode][1];
           if (!otherCity || otherCity === city) continue;
+
+          if (!runsToday) {
+            // 这天不开行：记下来给提示用，别让用户以为把这趟车查漏了
+            if (!missed.has(t.c)) missed.set(t.c, t);
+            continue;
+          }
 
           const rec = {
             city: otherCity,
@@ -197,25 +204,39 @@
     }[R.sort];
     groups.sort(cmp);
 
-    renderList(groups, fromMode);
+    renderList(groups, fromMode, missed);
     drawMap(groups, fromMode);
 
     refreshBar(R.city, '出发地');
   }
 
+  /* 这天不开的车：给一句解释，免得用户以为查漏了这趟车 */
+  function weekdayHint(missed) {
+    const WD = '一二三四五六日';
+    const names = (m) => m.map((w) => WD[w - 1]).join('');
+    const list = [...missed.values()];
+    const show = list
+      .slice(0, 3)
+      .map((t) => `<b>${esc(t.c)}</b> 周${names(t.m)}`)
+      .join(' · ');
+    const more = list.length > 3 ? ` 等 ${list.length} 趟` : '';
+    return `<div class="rhint">另有 ${list.length} 趟车只在本周其他日子开：${show}${more}。换出行日期可见。</div>`;
+  }
+
   /* ---------------- 列表 ---------------- */
-  function renderList(groups, fromMode) {
+  function renderList(groups, fromMode, missed) {
     const total = groups.reduce((n, g) => n + g.trains.length, 0);
+    const hint = missed && missed.size ? weekdayHint(missed) : '';
     $('#rSumN').textContent = groups.length;
     $('#rSumT').textContent = `个城市 · ${total} 趟车 · ${fromMode ? '从' : '到'} ${R.city}`;
 
     const box = $('#rList');
     if (!groups.length) {
-      box.innerHTML = `<div class="empty"><span class="big">🌙</span>这个时段没有能睡一晚的车。<br>把发车或抵达时段放宽一点试试。</div>`;
+      box.innerHTML = `<div class="empty"><span class="big">🌙</span>这个时段没有能睡一晚的车。<br>把发车或抵达时段放宽一点试试。</div>` + hint;
       return;
     }
 
-    box.innerHTML = groups
+    box.innerHTML = hint + groups
       .slice(0, 60)
       .map((g) => {
         const rows = g.trains
@@ -548,7 +569,8 @@
 
   function buildDayOptions() {
     const sel = $('#rDay');
-    const WD = ['日', '一', '二', '三', '四', '五', '六'];
+    // dow 是 1..7（周一=1，周日=7），标签表必须同序，否则整体错一天
+    const WD = ['一', '二', '三', '四', '五', '六', '日'];
     // 「今天」按真实当天算，不能拿数据起始日冒充
     const now = new Date();
     const todayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
