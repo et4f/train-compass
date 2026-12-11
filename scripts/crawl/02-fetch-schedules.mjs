@@ -97,11 +97,21 @@ async function main() {
     const st = await fs.stat(full).catch(() => null);
     if (!st) continue;
     let isEmpty = false;
+    let emptyDate = null;
     if (st.size < 500) {
       // 空结果文件很小，只对这种读内容
-      isEmpty = (await fs.readFile(full, 'utf8').catch(() => '')).includes('"empty":true');
+      const txt = await fs.readFile(full, 'utf8').catch(() => '');
+      if (txt.includes('"empty":true')) {
+        isEmpty = true;
+        try {
+          emptyDate = JSON.parse(txt).date || null;
+        } catch {
+          /* 老文件没记日期 */
+        }
+      }
     }
-    if (!isEmpty || Date.now() - st.mtimeMs < DAY) done.add(f.slice(0, -5));
+    // 空表只对「抓到它的那个日期」有效：换一天再试一次，车可能就开了。
+    if (!isEmpty || emptyDate === DATE || (emptyDate === null && Date.now() - st.mtimeMs < DAY)) done.add(f.slice(0, -5));
   }
   const todo = index.filter((t) => !done.has(t.trainNo));
   console.log(`共 ${index.length} 趟，已完成 ${done.size}，待抓 ${todo.length}`);
@@ -122,7 +132,7 @@ async function main() {
           await fs.writeFile(path.join(SCHED, t.trainNo + '.json'), JSON.stringify(data));
           ok++;
         } else {
-          await fs.writeFile(path.join(SCHED, t.trainNo + '.json'), JSON.stringify({ empty: true, ...t }));
+          await fs.writeFile(path.join(SCHED, t.trainNo + '.json'), JSON.stringify({ empty: true, date: DATE, ...t }));
           empty++;
         }
       } catch (e) {
