@@ -18,6 +18,7 @@
 | 仓库 | `et4f/train-compass`，`main` 分支存源码，`gh-pages` 分支存发布产物 |
 | 数据 | `data/app.json`，15205 趟车 / 2807 座车站 / 419 座城市，基准日 2026-12-04 |
 | 数据来源 | 本仓库自己抓：`.github/workflows/refresh.yml` 每天三档（北京 06:00 / 18:00 / 23:30）跑 `scripts/crawl/01→02→03`。2026-12 起不再依赖 `night-train` 的 `data` 分支之 `full.json` |
+| 开行清单 | `01-fetch-index.mjs` 每天把当天抓到的车次号写进 `data/history/daily/<日期>.json`（保留 90 天，随源码一起提交）；`03-build.mjs` 取最近 7 天算每趟车的开行星期。某天清单条数低于窗口最大值的 70% 视为没采全，整段不用；窗口不足 7 个星期几时回退到 `data/week/mask.json`。旧存档并入用 `node scripts/migrate-history.mjs` |
 | 维护状态 | **本项目是唯一维护目标**。`et4f/night-train`（夜宿火车）已停止维护，只保留静态站点与老链接；不要再往那边加功能 |
 | 线上版本号 | `?v=12090955`（`index.html` 里的查询串，每次发布要重新生成） |
 

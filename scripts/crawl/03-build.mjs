@@ -12,7 +12,7 @@
  *       绝对分钟从本趟车始发日 0 点起算，跨零点会超过 1440
  *
  * 「哪几天开」有两个来源，优先用更准的：
- *   1) data/week/mask.json   —— 按周逐日抓出来的 { trainNo: [1..7] }，最准
+ *   1) data/history/daily/<日期>.json —— 每天落一份的 { [trainNo] }，最近 7 天滚动，最准
  *   2) data/index.json 的 days —— 相对日期偏移，只有基准日可靠时才用
  */
 import fs from 'node:fs/promises';
@@ -22,6 +22,7 @@ const DATA = path.resolve(import.meta.dirname, '..', '..', 'data');
 // 两种目录名都认：scripts/crawl/02 用 schedules/，本地调试用 sch/
 const SCHED_DIRS = [path.join(DATA, 'schedules'), path.join(DATA, 'sch')];
 const WEEK = path.join(DATA, 'week');
+const HISTORY = path.join(DATA, 'history', 'daily');
 
 const toMin = (t) => {
   if (!t || !/^\d{1,2}:\d{2}$/.test(t)) return null;
@@ -128,48 +129,72 @@ async function findSchedDirs() {
 
 /**
  * 开行星期：trainNo -> Set(星期)
- * 优先读 data/week/mask.json；没有就按 data/week/<日期>.json 现场汇总。
+ *
+ * 来源优先级：
+ *   1) data/history/daily 最近 7 天 —— 前提是这 7 天每天都采全了（有的日子被限流，
+ *      清单只有正常量的一半，拿它算「这天不开」会把上千趟车误标成单日车）；
+ *   2) data/week/mask.json —— 12-01 那次完整 7 天采样算出来的旧掩码，作为过渡；
+ *   3) 都没有就返回空，全部按「每天开」处理。
+ *
+ * 完整度判据：某天的清单条数 >= 窗口内最大条数的 70% 才算采全。
  */
 async function loadWeekMask() {
   const byNo = new Map();
-  const dates = [];
+  const lists = new Map(); // iso -> [trainNo]
   const add = (no, wd) => {
     let s = byNo.get(no);
     if (!s) byNo.set(no, (s = new Set()));
     s.add(wd);
   };
-  // 先把逐日清单读出来：既是掩码的来源，也给出数据覆盖的日期窗口
-  let daily = null;
-  try {
-    for (const f of await fs.readdir(WEEK)) {
-      if (!/^\d{4}-\d{2}-\d{2}\.json$/.test(f)) continue;
-      dates.push(f.slice(0, 10));
-      const list = JSON.parse(await fs.readFile(path.join(WEEK, f), 'utf8'));
-      if (Array.isArray(list)) daily = daily || new Map();
-      if (Array.isArray(list)) daily.set(f.slice(0, 10), list);
+  for (const dir of [HISTORY, WEEK]) {
+    let files = [];
+    try {
+      files = (await fs.readdir(dir)).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f));
+    } catch {
+      continue;
     }
-  } catch {
-    /* 没有周目录 */
-  }
-  dates.sort();
-
-  try {
-    const mask = JSON.parse(await fs.readFile(path.join(WEEK, 'mask.json'), 'utf8'));
-    for (const [no, list] of Object.entries(mask)) {
-      for (const wd of list) add(no, wd);
+    for (const f of files) {
+      const iso = f.slice(0, 10);
+      if (lists.has(iso)) continue; // 新目录优先
+      try {
+        const list = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8'));
+        if (Array.isArray(list)) lists.set(iso, list);
+      } catch {
+        /* 坏文件跳过 */
+      }
     }
-    if (byNo.size) return { byNo, dates };
-  } catch {
-    /* 没有掩码文件，改用逐日清单 */
   }
 
-  if (daily) {
-    for (const [iso, list] of daily) {
-      const wd = weekdayOf(iso.replace(/-/g, ''));
-      for (const no of list) add(no, wd);
+  // 只留最近 7 天，再剔掉明显没采全的日子
+  const recent = [...lists.keys()].sort().slice(-7);
+  const counts = recent.map((iso) => lists.get(iso).length);
+  const max = Math.max(0, ...counts);
+  const trusted = recent.filter((iso, i) => max > 0 && counts[i] >= max * 0.7);
+  const dates = trusted;
+
+  for (const iso of trusted) {
+    const wd = weekdayOf(iso.replace(/-/g, ''));
+    for (const no of lists.get(iso)) add(no, wd);
+  }
+  const sampleDays = new Set(trusted.map((iso) => weekdayOf(iso.replace(/-/g, ''))));
+
+  // 历史窗口还没覆盖满一周，就先用旧的完整采样顶住，免得整套标注消失
+  if (sampleDays.size < 7) {
+    try {
+      const mask = JSON.parse(await fs.readFile(path.join(WEEK, 'mask.json'), 'utf8'));
+      const fallback = new Map();
+      for (const [no, list] of Object.entries(mask)) if (Array.isArray(list) && list.length) fallback.set(no, new Set(list));
+      if (fallback.size) {
+        const allWeek = new Set([1, 2, 3, 4, 5, 6, 7]);
+        console.log(`    开行星期：历史窗口只覆盖 ${sampleDays.size}/7 天，暂用 data/week/mask.json（${fallback.size} 趟）`);
+        return { byNo: fallback, dates, sampleDays: allWeek, source: 'week-mask', dropped: recent.filter((iso) => !trusted.includes(iso)).length };
+      }
+    } catch {
+      /* 没有旧掩码 */
     }
   }
-  return { byNo, dates };
+  console.log(`    开行星期：历史窗口 ${trusted.length} 天 / ${sampleDays.size} 个星期几（共读到 ${recent.length} 天）`);
+  return { byNo, dates, sampleDays, source: sampleDays.size === 7 ? 'history' : 'history-partial' };
 }
 
 async function main() {
@@ -292,10 +317,13 @@ async function main() {
     // 抓不全还硬写 [0] 会让按日期筛选把整批车误删。
     if (daysReliable) rec.d = daysMap.get(trainNo) || allDays;
     // 开行星期：整周都出现的不写，缺省即"每天开"。
-    const wd = weekMask.get(trainNo);
+    const wd = week.sampleDays.size === 7 ? weekMask.get(trainNo) : null;
     if (wd && wd.size > 0 && wd.size < 7) rec.m = [...wd].sort((a, b) => a - b);
-    else if (gMask.byCode.has(s.code)) rec.m = gMask.byCode.get(s.code);
-    else if (base.byNo.has(trainNo) && base.byNo.get(trainNo).m) rec.m = base.byNo.get(trainNo).m;
+    // G 字头那份掩码是按 data/idx 里几个日期采样算的，采样日不足 7 个就一律不认——
+    // 三天样本会把「只在其中一天出现」的车误标成单日车。
+    else if (gMask.sampleDays.size === 7 && gMask.byCode.has(s.code)) rec.m = gMask.byCode.get(s.code);
+    // 底稿里的 m 不继承：它可能是上一轮用几天样本算出来的，来源不可考，
+    // 继承下来就会把错误一代代传下去。宁可这轮没有标注，也不能标错。
     if (byCode.has(s.code)) {
       dup++;
       continue;

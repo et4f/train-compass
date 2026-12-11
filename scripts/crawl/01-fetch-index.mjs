@@ -165,6 +165,23 @@ async function main() {
     console.log('    车站数：', Object.keys(stations).length);
   }
 
+  // 同一天只枚举一次：三档 cron 里后两档若发现今天的清单已经落盘，直接复用。
+  // 12306 的搜索接口要按字头递归枚举，一轮上千次请求，重复跑纯属浪费。
+  const baseIso = BASE.slice(0, 4) + '-' + BASE.slice(4, 6) + '-' + BASE.slice(6, 8);
+  if (process.env.FORCE !== '1') {
+    try {
+      const b = JSON.parse(await fs.readFile(path.join(DATA, 'index-base.json'), 'utf8'));
+      const idx = JSON.parse(await fs.readFile(path.join(DATA, 'index.json'), 'utf8'));
+      const st = await fs.stat(path.join(DATA, 'history', 'daily', baseIso + '.json'));
+      if (b.baseDate === BASE && Array.isArray(idx) && idx.length > 500 && Date.now() - st.mtimeMs < 864e5) {
+        console.log('    今天（' + baseIso + '）的清单已落盘，跳过重复枚举；要强制重抓设 FORCE=1');
+        return;
+      }
+    } catch {
+      /* 没有历史清单，正常抓 */
+    }
+  }
+
   console.log(`[2/2] 车次索引（${DAYS} 天：${dateStr(0)} ~ ${dateStr(DAYS - 1)}）…`);
   const merged = new Map(); // trainNo -> {..., days:Set}
   const dayCounts = [];
@@ -218,21 +235,22 @@ async function main() {
     days: [...t.days].sort((a, b) => a - b),
   }));
   await fs.writeFile(path.join(DATA, 'index.json'), JSON.stringify(out));
-  // 逐日累积：记录「这一天有哪些车次开行」，攒够一周再启用按日期筛选
+  // 每天落一份「这一天开行了哪些车」，存进 data/history/daily/<日期>.json。
+  // 构建时取最近 7 天滚动，就得到每趟车的开行星期；保留 90 天便于回溯。
   try {
-    const dmPath = path.join(DATA, 'daymask.json');
-    let dm = {};
-    try {
-      dm = JSON.parse(await fs.readFile(dmPath, 'utf8'));
-    } catch {}
-    const key = BASE.slice(0, 4) + '-' + BASE.slice(4, 6) + '-' + BASE.slice(6, 8);
-    dm[key] = out.map((t) => t.trainNo);
-    const keys = Object.keys(dm).sort();
-    for (const k of keys.slice(0, Math.max(0, keys.length - 12))) delete dm[k];
-    await fs.writeFile(dmPath, JSON.stringify(dm));
-    console.log('    已记录 ' + key + ' 的开行车次（累计 ' + Object.keys(dm).length + ' 天）');
+    const histDir = path.join(DATA, 'history', 'daily');
+    await fs.mkdir(histDir, { recursive: true });
+    const iso = BASE.slice(0, 4) + '-' + BASE.slice(4, 6) + '-' + BASE.slice(6, 8);
+    await fs.writeFile(path.join(histDir, iso + '.json'), JSON.stringify(out.map((t) => t.trainNo)));
+    const keepDays = 90;
+    const old = (await fs.readdir(histDir))
+      .filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
+      .sort()
+      .slice(0, -keepDays);
+    for (const f of old) await fs.unlink(path.join(histDir, f));
+    console.log('    已保存 ' + iso + ' 的开行清单（历史 ' + (await fs.readdir(histDir)).length + ' 天）');
   } catch (e) {
-    console.warn('    ! 记录开行日历失败：' + e.message);
+    console.warn('    ! 保存开行清单失败：' + e.message);
   }
 
   const complete = false;

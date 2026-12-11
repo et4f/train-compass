@@ -87,10 +87,22 @@ async function main() {
   let index = JSON.parse(await fs.readFile(path.join(DATA, 'index.json'), 'utf8'));
   if (TYPE_FILTER) index = index.filter((t) => TYPE_FILTER.includes(t.code[0].toUpperCase()));
 
-  // 断点续传
-  const done = new Set(
-    (await fs.readdir(SCHED).catch(() => [])).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5))
-  );
+  // 断点续传：抓到过时刻表的直接跳过；抓回来是空表的过一天再重试——
+  // 空表多半是「那天这趟车不开」，换个日期它就有时刻表了，永久跳过会漏车。
+  const done = new Set();
+  const DAY = 864e5;
+  for (const f of await fs.readdir(SCHED).catch(() => [])) {
+    if (!f.endsWith('.json')) continue;
+    const full = path.join(SCHED, f);
+    const st = await fs.stat(full).catch(() => null);
+    if (!st) continue;
+    let isEmpty = false;
+    if (st.size < 500) {
+      // 空结果文件很小，只对这种读内容
+      isEmpty = (await fs.readFile(full, 'utf8').catch(() => '')).includes('"empty":true');
+    }
+    if (!isEmpty || Date.now() - st.mtimeMs < DAY) done.add(f.slice(0, -5));
+  }
   const todo = index.filter((t) => !done.has(t.trainNo));
   console.log(`共 ${index.length} 趟，已完成 ${done.size}，待抓 ${todo.length}`);
 
