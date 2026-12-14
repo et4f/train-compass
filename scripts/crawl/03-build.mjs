@@ -409,6 +409,48 @@ async function main() {
     ? `${baseDate.slice(0, 4)}-${baseDate.slice(4, 6)}-${baseDate.slice(6, 8)}`
     : null;
 
+  // ---- 换乘接续：每站最少留多少分钟 ----
+  // 同站：有站内换乘通道的大枢纽 10 分、一般站 12 分、小站（<30 趟/天）25 分；
+  // 同城异站：默认 60 分，北京朝阳↔西/丰台这类远距离组合按手工表加码。
+  // 站名对不上的一律忽略，不猜。
+  const rules = await fs
+    .readFile(path.join(DATA, 'transfer-rules.json'), 'utf8')
+    .then(JSON.parse)
+    .catch(() => ({}));
+  const stNameCode = {};
+  for (const [code, [name]] of Object.entries(st)) stNameCode[name] = code;
+  const stopCount = new Map();
+  for (const t of trains) for (const s of t.s) stopCount.set(s[0], (stopCount.get(s[0]) || 0) + 1);
+  const hubSet = new Set(rules.hubs || []);
+  const clamp = (v) => Math.max(5, Math.min(180, Math.round(v)));
+  const same = {};
+  let hubHit = 0;
+  let smallHit = 0;
+  for (const code of Object.keys(st)) {
+    const name = st[code][0];
+    const n = stopCount.get(code) || 0;
+    let v = rules.baseSame || 12;
+    if (hubSet.has(name)) {
+      v = rules.hubSame || 10;
+      hubHit++;
+    } else if (n < (rules.smallStops || 30)) {
+      v = rules.smallSame || 25;
+      smallHit++;
+    }
+    same[code] = clamp(v);
+  }
+  const diff = {};
+  let pairHit = 0;
+  for (const [k, v] of Object.entries(rules.pairs || {})) {
+    const [a, b] = k.split('|').map((x) => stNameCode[x]);
+    if (!a || !b || a === b) continue;
+    diff[`${a}|${b}`] = clamp(v);
+    diff[`${b}|${a}`] = clamp(v);
+    pairHit++;
+  }
+  const xfer = { baseSame: rules.baseSame || 12, baseDiff: rules.baseDiff || 60, same, diff };
+  console.log(`换乘表：按枢纽 ${hubHit} 站、按小站 ${smallHit} 站、手工同城对 ${pairHit} 对`);
+
   const out = {
     meta: {
       generated: new Date().toISOString(),
@@ -423,6 +465,7 @@ async function main() {
     },
     stations: st,
     cities,
+    xfer,
     geo,
     trains,
   };

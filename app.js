@@ -17,6 +17,7 @@ const state = {
   day: 0,
   hub: '',
   trSel: new Set(['0', '1']),
+  buf: 'normal', // 换乘缓冲：cautious / normal / rush
   sort: 'dep',
 };
 
@@ -94,9 +95,21 @@ function resolvePlace(text) {
 }
 
 /* ---------- 换乘（只中转一次） ---------- */
-const MIN_SAME = 20;   // 同站换乘最少留 20 分钟
-const MIN_DIFF = 60;   // 同城不同站最少留 60 分钟
+// 换乘缓冲：站级基础值之外，按「敢不敢追」再加减几分钟
+const XFER_BUF = { cautious: 15, normal: 0, rush: -5 };
+const XFER_NAME = { cautious: '保守', normal: '标准', rush: '赶时间' };
 const MAX_WAIT = 360;  // 等车超过 6 小时就不列了
+
+/** 站级换乘表 + 当前缓冲档位；表来自 data/app.json 的 xfer */
+function xferOpt() {
+  const x = (DATA && DATA.xfer) || { baseSame: 12, baseDiff: 60, same: {}, diff: {} };
+  return { ...x, buf: XFER_BUF[state.buf] || 0 };
+}
+/** 从 A 站到 B 站（同站则 A===B）至少留的分钟数 */
+function minGapAt(arrCode, depCode) {
+  const f = window.RS && window.RS.gapFor;
+  return f ? f(xferOpt(), arrCode, depCode, 12, 60) : arrCode === depCode ? 12 : 60;
+}
 
 function findTransfers(fromPlace, toPlace) {
   const N = DATA.trains.length;
@@ -193,7 +206,7 @@ function findTransfers(fromPlace, toPlace) {
       }
       let wait = lm(dep2) - arrClock;
       if (wait < 0) wait += 1440;
-      const minGap = t2.s[k2][0] === lg.arrCode ? MIN_SAME : MIN_DIFF;
+      const minGap = minGapAt(lg.arrCode, t2.s[k2][0]);
       if (wait < minGap || wait > MAX_WAIT) continue;
       if (!inRange(lm(toA[ti2]), state.arr[0], state.arr[1])) continue;
       const total = lg.arr - lg.dep1 + wait + (toA[ti2] - dep2);
@@ -287,6 +300,7 @@ async function boot() {
   renderChips(types);
   bindDayChips();
   bindTrChips();
+  bindXgChips();
 
   // 页头显示数据覆盖的日期：优先用 meta.window（哪几天抓的），
   // 其次用基准日，都没有就显示生成时间，别留一个空占位。
@@ -368,6 +382,22 @@ function bindTrChips() {
     search();
   });
   syncTrChips();
+}
+
+function bindXgChips() {
+  const box = $('#xgChips');
+  if (!box) return;
+  const sync = () => {
+    box.querySelectorAll('.chip').forEach((c) => setChip(c, c.dataset.xg === state.buf));
+  };
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('.chip');
+    if (!b || b.dataset.xg === state.buf) return;
+    state.buf = b.dataset.xg;
+    sync();
+    search();
+  });
+  sync();
 }
 
 function syncTrChips() {
@@ -822,7 +852,13 @@ function renderTrip(it) {
     const w = legs[i + 1].depAbs - g.arrAbs;
     if (w > maxWait) maxWait = w;
     const cross = g.alightCode !== legs[i + 1].boardCode;
-    hops.push({ name: st(g.alightCode) + (cross ? ' ⇢ ' + st(legs[i + 1].boardCode) : ''), wait: w });
+    const need = minGapAt(g.alightCode, legs[i + 1].boardCode);
+    hops.push({
+      name: st(g.alightCode) + (cross ? ' ⇢ ' + st(legs[i + 1].boardCode) : ''),
+      wait: w,
+      need,
+      slack: w - need,
+    });
   }
 
   const cities = [];
@@ -840,7 +876,12 @@ function renderTrip(it) {
     flow += `<span class="leg" title="${g.train.c}"><i>→</i><em data-train="${g.train.c}">${g.train.c}</em></span>`;
     if (i < hops.length) {
       const h = hops[i];
-      flow += `<span class="hop">${h.name}<em>等 ${durText(h.wait)}</em></span>`;
+      // 余量 = 实际等待 − 该站最少接续时间；≤5 分标「紧」，让人自己判断追不追
+      const slack =
+        h.slack >= 0
+          ? `<i class="slack${h.slack <= 5 ? ' tight' : ''}">${h.slack ? '余 ' + h.slack + ' 分' : '刚好'}</i>`
+          : '';
+      flow += `<span class="hop">${h.name}<em>等 ${durText(h.wait)}</em>${slack}</span>`;
     }
   });
   flow += `<b>${hm(arr % 1440)}${arrDay ? `<small>+${arrDay}</small>` : ''}</b><span class="sn">${st(legs[legs.length - 1].alightCode)}</span>`;
@@ -870,7 +911,7 @@ function multiTransfer(PA, PB) {
   }
   const r = DATA._router.search(PA.codes, PB.codes, {
     depWin: state.dep, arrWin: state.arr, types: state.types.size ? state.types : null,
-    day: state.day, minSame: MIN_SAME, minDiff: MIN_DIFF,
+    day: state.day, xfer: xferOpt(),
   });
   const maxLegs = state.trSel.has('3') ? 4 : 3;
   const list = r.journeys.filter((j) => j.legs.length >= 2 && j.legs.length <= maxLegs);
@@ -1055,7 +1096,7 @@ function kickDeep(PA, PB, want2, want3, paintSum) {
         opt: {
           depWin: state.dep, arrWin: state.arr,
           types: state.types.size ? Array.from(state.types) : null,
-          day: state.day, minSame: MIN_SAME, minDiff: MIN_DIFF,
+          day: state.day, xfer: xferOpt(),
         },
       });
       return;

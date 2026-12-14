@@ -28,7 +28,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="style.css?v=202612112312" />
+    <link rel="stylesheet" href="style.css?v=202612141345" />
   </head>
   <body>
     <div class="wrap">
@@ -225,7 +225,15 @@
                 <button class="chip" type="button" data-tr="3" aria-pressed="false">换 3 次</button>
               </div>
             </div>
-            <p class="f-hint">时间窗可以跨零点，出发设 22:00–02:00 也算。城市名、车站名都能填。</p>
+            <div class="field">
+              <span class="f-label">换乘缓冲</span>
+              <div class="chips" id="xgChips" role="group" aria-label="换乘缓冲">
+                <button class="chip" type="button" data-xg="cautious">保守 +15</button>
+                <button class="chip on" type="button" data-xg="normal" aria-pressed="true">标准</button>
+                <button class="chip" type="button" data-xg="rush">赶时间 −5</button>
+              </div>
+            </div>
+            <p class="f-hint">时间窗可以跨零点，出发设 22:00–02:00 也算。城市名、车站名都能填。换乘按站算：大枢纽留 10 分钟、一般站 12 分钟、小站 25 分钟，同城换站另算。</p>
           </div>
         </div>
 
@@ -245,7 +253,7 @@
           <div class="group-head"><span>说明</span></div>
           <div class="group-body tight">
             <div class="note"><b>怎么用</b>填始发地、目的地，再按需要收窄两个时间窗，留空即全天。城市名和车站名都能填——填「北京」会把北京、北京西、北京南、北京丰台一起找，填「北京南」就只查这一个站。</div>
-            <div class="note"><b>换乘</b>同站至少留 20 分钟、同城换站至少留 60 分钟，等车超过 6 小时的不列。换 1 次是全枚举、一条不丢；换 2 / 3 次用多轮标签搜索，比全枚举快，但特别绕路的组合可能漏掉。</div>
+            <div class="note"><b>换乘</b>按站算接续时间：有站内换乘通道的大枢纽至少留 10 分钟、一般站 12 分钟、一天不到 30 趟的小站 25 分钟；同城换站默认 60 分钟，北京朝阳↔北京西、广州↔广州南这类按更长的实测值。等车超过 6 小时的不列。换乘站后面标着「余 N 分」＝实际等待减掉最少接续时间，≤5 分标「紧」；顶上的「保守 / 标准 / 赶时间」是在这套基础值上再加 15 / 0 / −5 分钟。换 1 次是全枚举、一条不丢；换 2 / 3 次用多轮标签搜索，比全枚举快，但特别绕路的组合可能漏掉。</div>
             <div class="note"><b>夜宿</b>发车在傍晚区间、到达在清晨区间、且跨过零点才算「在车上睡一晚」。夜宿指数＝发车时间 34% ＋ 抵达时间 40% ＋ 车上时长 26%。</div>
             <div class="note"><b>数据</b>来自 12306 公开时刻表，每天更新一次，为运行图计划时刻。覆盖高速（G）、动集（D）、城际（C）、市郊（S）、普速（Z/N/V）与旅游（Y）。</div>
             <div class="note"><b>票价</b>按折线里程与车种费率估算：高铁二等座 0.50 元/km、动车 0.45 元/km，普速按铁路递远递减票价表折算硬座。各线费率不同（秦沈、哈大偏低，京沪、京广偏高），误差约 ±30%（京沪、京广偏高，秦沈、哈大偏低），购票以 12306 为准。</div>
@@ -277,8 +285,8 @@
       </div>
     </div>
     <button class="totop" id="toTop" type="button" aria-label="回到顶部" hidden>↑</button>
-    <script src="search.js?v=202612112312"></script>
-    <script src="radar.js?v=202612112312"></script>
-    <script src="app.js?v=202612112312"></script>
+    <script src="search.js?v=202612141345"></script>
+    <script src="radar.js?v=202612141345"></script>
+    <script src="app.js?v=202612141345"></script>
   </body>
 </html>

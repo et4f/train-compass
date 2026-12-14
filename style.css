@@ -774,6 +774,21 @@ input[type="time"]:focus,
   color: var(--label-2);
 }
 
+/* 余量：实际等待 − 最少接续时间，>5 分不加标记，≤5 分提醒「紧」 */
+.hop .slack {
+  font-style: normal;
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: var(--label-2);
+}
+
+.hop .slack.tight {
+  background: color-mix(in srgb, var(--red) 18%, transparent);
+  color: var(--red);
+}
+
 .trip2.lv1 .hop {
   background: color-mix(in srgb, var(--tint) 14%, transparent);
   color: var(--tint);

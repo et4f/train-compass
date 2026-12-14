@@ -17,6 +17,38 @@
 
   const lm = (min) => (min % 1440 + 1440) % 1440;
 
+  /**
+   * 换乘接续最少留多少分钟。
+   * xfer = { baseSame, baseDiff, same:{站码:分钟}, diff:{"A|B":分钟}, buf }
+   * buf 是用户选的缓冲档位（保守 +15 / 标准 0 / 赶时间 -5）。
+   * 表里没有的站退回 base，没给表就退回旧的 minSame / minDiff。
+   */
+  function gapFor(xfer, arrCode, depCode, fallbackSame, fallbackDiff) {
+    if (!xfer) return arrCode === depCode ? fallbackSame || 0 : fallbackDiff || 0;
+    const buf = Number(xfer.buf) || 0;
+    if (arrCode === depCode) {
+      const v = (xfer.same && xfer.same[arrCode]) || xfer.baseSame || 12;
+      return Math.max(0, v + buf);
+    }
+    const k = arrCode + '|' + depCode;
+    const v =
+      (xfer.diff && (xfer.diff[k] != null ? xfer.diff[k] : xfer.diff[depCode + '|' + arrCode])) ||
+      xfer.baseDiff ||
+      60;
+    return Math.max(0, v + buf);
+  }
+
+  /** 表里最短的一档（含缓冲），给「最早可发车时刻」做下界，别漏掉 10 分钟那种接续 */
+  function gapFloor(xfer, fallbackSame, fallbackDiff) {
+    if (!xfer) return Math.max(0, Math.min(fallbackSame || 0, fallbackDiff || 0));
+    const buf = Number(xfer.buf) || 0;
+    let m = Infinity;
+    for (const k in xfer.same || {}) m = Math.min(m, xfer.same[k]);
+    for (const k in xfer.diff || {}) m = Math.min(m, xfer.diff[k]);
+    if (!Number.isFinite(m)) m = xfer.baseSame || 12;
+    return Math.max(0, m + buf);
+  }
+
   function createRouter(DATA, ST, CIX) {
     const trains = DATA.trains;
     const N = trains.length;
@@ -114,9 +146,11 @@
       // labels: 站码 -> [{arr, boardings, prev}]，prev = {code, trip, si, k, depAbs, arrAbs}
       const perRound = []; // perRound[r] = Map(站码 -> [labels])
 
-      // 同站换乘的最短间隔。同城异站走 cityDep 那条路，间隔是 opt.minDiff。
+      // 换乘接续的最短间隔：站级表（opt.xfer）优先，没给就退回旧的固定值。
       const minSame = Number.isFinite(opt.minSame) ? opt.minSame : 0;
       const minDiff = Number.isFinite(opt.minDiff) ? opt.minDiff : minSame;
+      const xfer = opt.xfer || null;
+      const floorGap = gapFloor(xfer, minSame, minDiff);
 
       // 到达时刻上限（绝对分钟）。opt.arrLimit 是额外的收紧条件，
       // 无论给不给，最终都不会超过 HORIZON（3 天）。
@@ -191,8 +225,8 @@
           const city = ST[code] ? ST[code][1] : null;
           if (!city) continue;
           for (const L of labels) {
-            eachCityDeparture(city, L.arr + minSame, (e, absDep) => {
-              const needGap = e.code === code ? minSame : minDiff;
+            eachCityDeparture(city, L.arr + floorGap, (e, absDep) => {
+              const needGap = gapFor(xfer, code, e.code, minSame, minDiff);
               if (absDep - L.arr < needGap) return;
               if (absDep - L.arr > MAX_WAIT) return false;
               const t = trains[e.ti];
@@ -272,5 +306,5 @@
     return { search };
   }
 
-  root.RS = { createRouter, MAX_ROUNDS, LABELS_PER_STOP };
+  root.RS = { createRouter, MAX_ROUNDS, LABELS_PER_STOP, gapFor, gapFloor };
 })(typeof window !== 'undefined' ? window : globalThis);
