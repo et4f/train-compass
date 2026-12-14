@@ -188,3 +188,16 @@ PORT=8813 node scripts/regress.mjs   # 6 组必须全部一致
 ## 8. 建议给接手者的第一句话
 
 先跑一次 `PORT=8813 node scripts/regress.mjs`，确认现在是绿的；然后按第 5 节第一步写 `_wtest.html`，把 Worker 到底通不通搞成二值事实，再决定改哪一层。
+
+## 9. 换乘接续时间按站计算（2026-12-14）
+
+固定 20 / 60 分钟已废弃。现在：
+
+- `data/transfer-rules.json`：`baseSame 12 / baseDiff 60 / hubSame 10 / smallSame 25 / smallStops 30`，`hubs` 是「有站内换乘通道」的站名单（按站名，构建时解析成站码，对不上就忽略），`pairs` 是同城异站的手工加码（北京朝阳↔北京西 90、↔丰台 85、↔北京 70；广州↔广州南 70、广州东↔广州南 75；武汉↔汉口 70、武汉↔武昌 70、汉口↔武昌 65）。
+- `scripts/crawl/03-build.mjs` 生成 `xfer: { baseSame, baseDiff, same:{站码:分钟}, diff:{"A|B":分钟} }` 写进 `app.json`；`same` 覆盖全部 3314 站，`diff` 只有 16 条（8 对双向）。
+- `search.js`：`gapFor(xfer, arrCode, depCode, fallbackSame, fallbackDiff)` 与 `gapFloor(...)` 挂在 `window.RS`；`search()` 收 `opt.xfer`，第 2 轮起用 `floorGap` 做下界、`gapFor` 逐对判接续。
+- `app.js`：`xferOpt()` = `DATA.xfer` + 当前缓冲（`XFER_BUF`：保守 +15 / 标准 0 / 赶时间 −5），`minGapAt()` 同时服务单次换乘枚举与卡片「余 N 分」；`#xgChips` 三档。
+- **改了阈值必须重存回归基线**：`PORT=8813 node scripts/regress.mjs --save`，否则下次会报不一致。
+- 数据坑：`app.js` 先取 `data/app.json.gz`，**改完 `app.json` 必须跑 `node scripts/build-gz.mjs`**，否则页面读到的是旧 gz（这次就踩了：xfer 有表但页面按 12 分钟算）。
+
+**本地/远端分叉**：本轮推送时 `github.com:443` 不通，用 `scripts/_api-push.mjs` 提交（远端 main `82e0e33`、gh-pages `1be60ff`）；本地 `99bf1ba` 内容相同但 sha 不同。网络恢复后 `git fetch && git reset --hard origin/main` 对齐即可。
