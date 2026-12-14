@@ -439,7 +439,48 @@ async function main() {
     }
     same[code] = clamp(v);
   }
+  // 同城异站：按两站直线距离估算最短换乘时间
+  //   minutes = 进出站 20 + 2.5/公里 + 大城市 5，区间 [45, 120]
+  // 站坐标见 data/station-geo.json（TrainVis 从 12306 抓的站名 → [经度, 纬度]）；
+  // 缺坐标的站退回 baseDiff 60，不猜。
+  const stationGeo = await fs
+    .readFile(path.join(DATA, 'station-geo.json'), 'utf8')
+    .then(JSON.parse)
+    .catch(() => ({}));
+  const cm = rules.cityModel || {};
+  const bigCities = new Set(cm.bigCities || []);
+  const rad = Math.PI / 180;
+  const km = (a, b) => {
+    const [lng1, lat1] = a;
+    const [lng2, lat2] = b;
+    const dLat = (lat2 - lat1) * rad;
+    const dLng = (lng2 - lng1) * rad;
+    const h =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) ** 2;
+    return 2 * 6371 * Math.asin(Math.sqrt(h));
+  };
   const diff = {};
+  let modelHit = 0;
+  for (const [city, codes] of Object.entries(cities)) {
+    if (codes.length < 2) continue;
+    for (let i = 0; i < codes.length; i++) {
+      for (let j = i + 1; j < codes.length; j++) {
+        const a = codes[i];
+        const b = codes[j];
+        const ga = stationGeo[st[a][0]];
+        const gb = stationGeo[st[b][0]];
+        if (!ga || !gb) continue;
+        const d = km(ga, gb);
+        const extra = bigCities.has(city) ? cm.bigExtra || 0 : 0;
+        const v = Math.round((cm.base ?? 20) + (cm.perKm ?? 2.5) * d + extra);
+        diff[`${a}|${b}`] = Math.max(cm.floor ?? 45, Math.min(cm.cap ?? 120, v));
+        diff[`${b}|${a}`] = diff[`${a}|${b}`];
+        modelHit++;
+      }
+    }
+  }
+  // 手工加码放在后面：实测更长的组合覆盖模型值
   let pairHit = 0;
   for (const [k, v] of Object.entries(rules.pairs || {})) {
     const [a, b] = k.split('|').map((x) => stNameCode[x]);
@@ -449,7 +490,7 @@ async function main() {
     pairHit++;
   }
   const xfer = { baseSame: rules.baseSame || 12, baseDiff: rules.baseDiff || 60, same, diff };
-  console.log(`换乘表：按枢纽 ${hubHit} 站、按小站 ${smallHit} 站、手工同城对 ${pairHit} 对`);
+  console.log(`换乘表：按枢纽 ${hubHit} 站、按小站 ${smallHit} 站、同城距离 ${modelHit} 对、手工加码 ${pairHit} 对`);
 
   const out = {
     meta: {
