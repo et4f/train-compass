@@ -551,7 +551,15 @@ input[type="time"]:focus,
 }
 
 .chips.datechips {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 5px;
+}
+
+.chips.datechips .chip.day {
+  min-width: 0;
+  width: 100%;
+  padding: 5px 4px;
 }
 
 .chip.day {
@@ -1716,7 +1724,8 @@ input[type="time"]:focus,
 button.more { justify-self:center; align-self:center; }
 
 .scope { font-size:12px; font-weight:500; margin-left:6px; color:var(--label-2); }
-.scope[data-kind="station"] { color:var(--tint); }
+.scope[data-kind="station"],
+.scope[data-kind="stations"] { color:var(--tint); }
 .rank-help { margin:0 16px 14px; padding:10px 0; color:var(--label-2); font-size:13px; line-height:1.65; }
 .rank-help summary { color:var(--tint); cursor:pointer; }
 .rank-help p { margin:6px 0; }
@@ -1746,3 +1755,127 @@ button.more { justify-self:center; align-self:center; }
   .trip2 .endpoint .sn { white-space:normal; }
 }
 
+/* ══ 城市 / 车站两级选择 ══ */
+.place-row { display: flex; gap: 8px; align-items: stretch; }
+.place-row input { flex: 1 1 auto; min-width: 0; }
+.place-btn {
+  flex: 0 0 auto;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: var(--fill);
+  color: var(--tint);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.place-btn:active { background: var(--fill-3); }
+.place-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + var(--gap-2));
+  z-index: 40;
+  max-height: 420px;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--card-2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+:root[data-theme="light"] .place-panel {
+  background: var(--card);
+  box-shadow: 0 12px 32px rgba(16, 24, 40, 0.16);
+}
+.pp-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.pp-q {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+  color: var(--label);
+  font: inherit;
+  font-size: 15px;
+  outline: none;
+}
+.pp-q:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 35%, transparent); }
+.pp-close, .pp-back, .pp-stbtn, .pp-ok, .pp-act {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+  color: var(--label);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.pp-ok { background: var(--tint); color: #fff; font-weight: 600; }
+.pp-ok:disabled { opacity: 0.45; cursor: default; }
+.pp-tip { margin: 0 2px 6px; font-size: 12px; line-height: 1.5; color: var(--label-3); }
+.pp-cityrow { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.pp-city {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--label);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pp-city:hover, .pp-city:active { background: var(--fill-3); }
+.pp-city b { font-size: 15px; font-weight: 600; }
+.pp-city small { font-size: 12px; color: var(--label-3); }
+.pp-stbtn { color: var(--tint); }
+.pp-title { flex: 1 1 auto; font-size: 14px; }
+.pp-acts { display: flex; gap: 6px; margin-bottom: 6px; }
+.pp-list { display: flex; flex-direction: column; gap: 2px; }
+.pp-st {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: var(--r-sm);
+  font-size: 15px;
+  color: var(--label);
+  cursor: pointer;
+}
+.pp-st:hover { background: var(--fill-2); }
+.pp-st input { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; accent-color: var(--tint); }
+.pp-st[hidden] { display: none; }
+.pp-sthit {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--label);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+.pp-sthit:hover { background: var(--fill-3); }
+.pp-sthit small { font-size: 12px; color: var(--label-3); }
+.pp-sec { margin: 8px 2px 4px; font-size: 12px; color: var(--label-3); }
+.pp-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.pp-n { font-size: 13px; color: var(--label-2); }
+.pp-empty { padding: 14px 8px; font-size: 14px; color: var(--label-3); text-align: center; }
+@media (max-width: 560px) {
+  .chips.datechips { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

@@ -81,9 +81,30 @@ function buildPlaces() {
   }
 }
 
+const STATION_SEP = /[、,，+]/;
+function stationPlaceOf(x) {
+  const p = PLACE.get(x);
+  if (p && p.kind === 'station') return p;
+  const q = PLACE.get(x.endsWith('站') ? x : x + '站');
+  return q && q.kind === 'station' ? q : null;
+}
+
 function resolvePlace(text) {
   const raw=String(text||'').replace(/[\s\u3000]+/g,'');
   if (!raw) return null;
+  // 多站：「北京南、北京西」→ 同城多站的集合；必须都属于同一城市
+  if (STATION_SEP.test(raw)) {
+    const parts = raw.split(STATION_SEP).filter(Boolean);
+    if (parts.length >= 2) {
+      const ps = parts.map(stationPlaceOf);
+      if (ps.every(Boolean) && ps.every((p) => p.city === ps[0].city)) {
+        const codes = new Set();
+        ps.forEach((p) => p.codes.forEach((c) => codes.add(c)));
+        return { codes, city: ps[0].city, kind: 'stations', name: raw };
+      }
+      return null;
+    }
+  }
   if (raw.endsWith('站')) return PLACE.get(raw) || null;
   // “南平市”可查全市，“南平市站”仍是原始站名加站字。
   if (raw.endsWith('市') && PLACE.get(raw.slice(0,-1))?.kind==='city') return PLACE.get(raw.slice(0,-1));
@@ -94,8 +115,166 @@ function scopeHint(id,input,p) {
   const hint=document.getElementById(id);
   if (!hint) return;
   hint.textContent = !input ? '' : !p ? '请从候选中选择完整名称'
-    : p.kind==='city' ? p.city+'全市 · '+p.codes.size+' 站' : '仅 '+p.name;
+    : p.kind==='city' ? p.city+'全市 · '+p.codes.size+' 站'
+    : p.kind==='stations' ? p.city+' · 已选 '+p.codes.size+' 站'
+    : '仅 '+p.name;
   hint.dataset.kind=p?.kind || '';
+  hint.title = p && p.kind === 'stations' ? [...p.codes].map((c) => ST[c]?.[0] || '').filter(Boolean).sort((a,b)=>a.localeCompare(b,'zh')).join('、') : '';
+}
+
+/* ---------- 城市 / 车站两级选择面板 ---------- */
+const PICK = { side: null, level: 'city', city: null, checked: new Set(), q: '' };
+const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pickEl = (side) => ({
+  input: $(side === 'from' ? '#fromCity' : '#toCity'),
+  panel: $(side === 'from' ? '#fromPanel' : '#toPanel'),
+  btn: document.querySelector('[data-pick="' + side + '"]'),
+});
+
+function closePlacePicker(side) {
+  const s = side || PICK.side;
+  if (!s) return;
+  const { panel, btn } = pickEl(s);
+  if (panel) panel.hidden = true;
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+  if (PICK.side === s) PICK.side = null;
+}
+
+function openPlacePicker(side) {
+  const { panel, btn } = pickEl(side);
+  if (!panel || !DATA) return;
+  if (PICK.side === side && !panel.hidden) { closePlacePicker(side); return; }
+  closePlacePicker();
+  PICK.side = side;
+  PICK.level = 'city';
+  PICK.city = null;
+  PICK.q = '';
+  PICK.checked = new Set();
+  panel.hidden = false;
+  if (btn) btn.setAttribute('aria-expanded', 'true');
+  renderPlacePanel();
+  const q = panel.querySelector('.pp-q');
+  if (q) q.focus();
+}
+
+function renderPlacePanel() {
+  const { panel } = pickEl(PICK.side);
+  if (!panel) return;
+  const q = PICK.q.trim().toLowerCase();
+  let html = '';
+  if (PICK.level === 'city') {
+    const cities = Object.keys(CITY)
+      .filter((c) => !q || c.toLowerCase().includes(q))
+      .sort((a, b) => a.localeCompare(b, 'zh'));
+    html += '<div class="pp-head"><input class="pp-q" type="search" placeholder="搜城市或车站" autocomplete="off" value="' + escHtml(PICK.q) + '" aria-label="搜索城市或车站" /><button class="pp-close" type="button" data-pp-close>关闭</button></div>';
+    html += '<div class="pp-tip">点城市＝该市所有车站；点「选站」可勾选具体车站，支持多选。</div>';
+    if (cities.length) {
+      html += cities.map((c) => '<div class="pp-cityrow"><button class="pp-city" type="button" data-city="' + escHtml(c) + '"><b>' + escHtml(c) + '</b><small>' + CITY[c].length + ' 站</small></button><button class="pp-stbtn" type="button" data-cityst="' + escHtml(c) + '">选站</button></div>').join('');
+    }
+    const hits = q ? Object.entries(ST).filter(([, [n]]) => n.toLowerCase().includes(q)).slice(0, 30) : [];
+    if (hits.length) {
+      html += '<div class="pp-sec">车站</div>' + hits.map(([c, [n, city]]) => '<button class="pp-sthit" type="button" data-station="' + escHtml(c) + '"><span>' + escHtml(n) + '</span><small>' + escHtml(city || '') + '</small></button>').join('');
+    }
+    if (!cities.length && !hits.length) html += '<div class="pp-empty">没有匹配的城市或车站</div>';
+  } else {
+    const codes = CITY[PICK.city] || [];
+    const names = codes.slice().sort((a, b) => ST[a][0].localeCompare(ST[b][0], 'zh'));
+    const filtered = q ? names.filter((c) => ST[c][0].toLowerCase().includes(q)) : names;
+    html += '<div class="pp-head"><button class="pp-back" type="button" data-pp-back>← 城市</button><b class="pp-title">' + escHtml(PICK.city) + ' · ' + codes.length + ' 站</b><button class="pp-close" type="button" data-pp-close>关闭</button></div>';
+    html += '<div class="pp-acts"><input class="pp-q" type="search" placeholder="搜这个城市里的车站" autocomplete="off" value="' + escHtml(PICK.q) + '" aria-label="搜索车站" /><button class="pp-act" type="button" data-pp-all>全选</button><button class="pp-act" type="button" data-pp-none>清空</button></div>';
+    html += '<div class="pp-list">' + filtered.map((c) => '<label class="pp-st"><input type="checkbox" value="' + escHtml(c) + '"' + (PICK.checked.has(c) ? ' checked' : '') + ' /><span>' + escHtml(ST[c][0]) + '</span></label>').join('') + '</div>';
+    if (!filtered.length) html += '<div class="pp-empty">这个城市里没有匹配的车站</div>';
+    html += '<div class="pp-foot"><span class="pp-n">已选 ' + PICK.checked.size + ' 站</span><button class="pp-ok" type="button" data-pp-ok' + (PICK.checked.size ? '' : ' disabled') + '>确定</button></div>';
+  }
+  panel.innerHTML = html;
+}
+
+function applyPlaceValue(side, value) {
+  const { input } = pickEl(side);
+  if (!input) return;
+  input.value = value;
+  closePlacePicker(side);
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function confirmStationPick(side) {
+  const all = CITY[PICK.city] || [];
+  const codes = all.filter((c) => PICK.checked.has(c));
+  if (!codes.length) return;
+  let value;
+  if (codes.length === all.length) value = PICK.city;
+  else if (codes.length === 1) {
+    const n = ST[codes[0]][0];
+    const p = PLACE.get(n);
+    value = p && p.kind === 'station' && p.codes.has(codes[0]) ? n : n + '站';
+  } else {
+    value = codes.map((c) => ST[c][0]).sort((a, b) => a.localeCompare(b, 'zh')).join('、');
+  }
+  applyPlaceValue(side, value);
+}
+
+function bindPlacePicker() {
+  ['from', 'to'].forEach((side) => {
+    const { panel, btn, input } = pickEl(side);
+    if (!panel || !btn || !input) return;
+    btn.addEventListener('click', () => openPlacePicker(side));
+    input.addEventListener('input', () => { if (PICK.side === side) closePlacePicker(side); });
+    panel.addEventListener('click', (e) => {
+      if (e.target.closest('[data-pp-close]')) { closePlacePicker(side); return; }
+      if (e.target.closest('[data-pp-back]')) { PICK.level = 'city'; PICK.q = ''; renderPlacePanel(); return; }
+      const cityBtn = e.target.closest('[data-city]');
+      if (cityBtn) { applyPlaceValue(side, cityBtn.dataset.city); return; }
+      const stBtn = e.target.closest('[data-cityst]');
+      if (stBtn) {
+        PICK.city = stBtn.dataset.cityst;
+        PICK.level = 'station';
+        PICK.q = '';
+        PICK.checked = new Set();
+        const cur = resolvePlace(input.value);
+        if (cur && cur.city === PICK.city && cur.kind !== 'city') cur.codes.forEach((c) => PICK.checked.add(c));
+        renderPlacePanel();
+        return;
+      }
+      const hit = e.target.closest('[data-station]');
+      if (hit) {
+        const c = hit.dataset.station;
+        const n = ST[c][0];
+        const p = PLACE.get(n);
+        applyPlaceValue(side, p && p.kind === 'station' && p.codes.has(c) ? n : n + '站');
+        return;
+      }
+      if (e.target.closest('[data-pp-all]')) { (CITY[PICK.city] || []).forEach((c) => PICK.checked.add(c)); renderPlacePanel(); return; }
+      if (e.target.closest('[data-pp-none]')) { PICK.checked.clear(); renderPlacePanel(); return; }
+      if (e.target.closest('[data-pp-ok]')) { confirmStationPick(side); return; }
+    });
+    panel.addEventListener('change', (e) => {
+      const cb = e.target.closest('input[type="checkbox"]');
+      if (!cb) return;
+      if (cb.checked) PICK.checked.add(cb.value); else PICK.checked.delete(cb.value);
+      const n = panel.querySelector('.pp-n');
+      if (n) n.textContent = '已选 ' + PICK.checked.size + ' 站';
+      const ok = panel.querySelector('[data-pp-ok]');
+      if (ok) ok.disabled = !PICK.checked.size;
+    });
+    panel.addEventListener('input', (e) => {
+      const q = e.target.closest('.pp-q');
+      if (!q) return;
+      PICK.q = q.value;
+      const pos = q.selectionStart;
+      renderPlacePanel();
+      const nq = panel.querySelector('.pp-q');
+      if (nq) { nq.focus(); try { nq.setSelectionRange(pos, pos); } catch (err) { /* 忽略 */ } }
+    });
+  });
+  document.addEventListener('click', (e) => {
+    if (!PICK.side) return;
+    // 面板重渲染后，被点的按钮已脱离文档，此时不算「点到外面」
+    if (!e.target.isConnected) return;
+    if (!e.target.closest('.place-field')) closePlacePicker();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && PICK.side) closePlacePicker();
+  });
 }
 
 /* ---------- 换乘（只中转一次） ---------- */
@@ -316,6 +495,7 @@ async function boot() {
   watchA11y();
   applyTheme();
   bindEvents();
+  bindPlacePicker();
   bindTabs();
   bindToTop();
   bindTrainDialog();
@@ -504,7 +684,10 @@ function bindEvents() {
     search();
   };
 
-  ['#fromCity', '#toCity'].forEach((s) => $(s).addEventListener('input', debounce(sync, 220)));
+  ['#fromCity', '#toCity'].forEach((s) => {
+    $(s).addEventListener('input', debounce(sync, 220));
+    $(s).addEventListener('change', sync);
+  });
   ['#depFrom', '#depTo', '#arrFrom', '#arrTo'].forEach((s) =>
     $(s).addEventListener('change', sync)
   );
@@ -894,30 +1077,26 @@ function renderTrip(it) {
         h.slack >= 0
           ? `<i class="slack${h.slack <= 5 ? ' tight' : ''}">${h.slack ? '余 ' + h.slack + ' 分' : '刚好'}</i>`
           : '';
-      const source={manual:'站对设定',model:'距离估算',missing:'缺坐标 · 请核实交通',suspect:'坐标存疑 · 请核实交通'}[h.src];
-      const warn = ['missing','suspect'].includes(h.src);
-      // 缺坐标/坐标存疑的预留时间是固定假设，余量数字没有意义：只标「余量需核实」
-      const margin = warn ? '<i class="slack tight">余量需核实</i>'
-        : h.capped ? '<i class="slack'+(h.slack<=5?' tight':'')+'">估算余 '+h.slack+' 分</i>' : slack;
-      const detail = source ? '<small class="gap-info'+(warn?' warn':'')+'">'+source+(h.capped?' · 120 分封顶，实际可能更久':'')+'</small>' : '';
+      const source={manual:'站对设定',model:'距离估算'}[h.src];
+      // 按距离估算的结果若触到 120 分上限，余量只是「估算」；实际可能更久
+      const margin = h.capped ? '<i class="slack'+(h.slack<=5?' tight':'')+'">估算余 '+h.slack+' 分</i>' : slack;
+      const detail = source ? '<small class="gap-info">'+source+(h.capped?' · 120 分封顶，实际可能更久':'')+'</small>' : '';
       flow += `<span class="hop"><span class="stop-pair">${h.name}</span><em class="connection">${h.time}</em><em>等 ${durText(h.wait)} · 预留 ${h.need} 分</em>${margin}${detail}</span>`;
     }
   });
   flow += `<span class="endpoint"><b>${hm(arr % 1440)}${arrDay ? `<small>+${arrDay}</small>` : ''}</b><span class="sn">${endName(legs[legs.length - 1].alightCode)}</span></span>`;
 
   const isTop=state.sort==='smart' && !deepPending && state._visible?.[0]===it;
-  const uncertain=hops.some(h=>h.src==='suspect'||h.src==='missing');
-  const known=hops.filter(h=>!['missing','suspect'].includes(h.src));
+  const known=hops;
   const cappedSome=known.some(h=>h.capped);
   const reason=it.k===0 ? '直达，无需换车' :
     (hops.every(h=>h.src==='same')?'全程同站换乘':'含异站换乘')
     + (known.length ? ' · 最小'+(cappedSome?'估算':'')+'余量 '+Math.min(...known.map(h=>h.slack))+' 分' : '');
   const tight=known.some(h=>h.slack<=5);
-  const banner=uncertain ? '<div class="rank-note uncertain">换站时间待核实 · 请先确认两站间交通</div>'
-    : isTop && tight ? '<div class="rank-note uncertain">接续偏紧 · '+reason+'</div>'
+  const banner=isTop && tight ? '<div class="rank-note uncertain">接续偏紧 · '+reason+'</div>'
     : isTop ? '<div class="rank-note"><strong>综合优先</strong>'+reason+'</div>':'';
 
-  return `<article class="trip2 lv${it.k}${isTop&&!uncertain&&!tight?' first-choice':''}">
+  return `<article class="trip2 lv${it.k}${isTop&&!tight?' first-choice':''}">
     <div class="badge">${label}</div>
     <div class="body">
       ${banner}<div class="times">${flow}</div>

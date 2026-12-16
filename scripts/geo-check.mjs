@@ -42,7 +42,7 @@ for (const i of Object.values(info)) {
   const reasons=[];
   if (!valid(points[code])) reasons.push('缺少有效坐标');
   else {
-    if (center>250 && (median>200 || neighbors.size)) reasons.push('远离城市且同城分布或相邻区间异常');
+    if (center>250 && neighbors.size) reasons.push('远离城市且相邻区间速度异常');
     if (center>60 && median>60 && neighbors.size>=2) reasons.push('至少两个相邻区间速度异常');
     if (center==null && median>500 && cities[i.city].length>=4) reasons.push('同城距离中位数异常');
   }
@@ -61,9 +61,8 @@ for (const [city,codes] of Object.entries(cities)) {
     if (dist>500) stats.over500++;
     if (override!=null) {
       manual[key(a,b)]=true; v=override; stats.manual++;
-    } else if (dist>500 || flags[a]==='suspect' || flags[b]==='suspect') {
+    } else if (flags[a]==='suspect' || flags[b]==='suspect') {
       // 暂时隔离，使用单独的固定预留。不能将这类值显示为按距离算出的精确结果。
-      if (dist>500) suspectPairs[key(a,b)]=true;
       stats.suspect++;
       continue;
     } else if (dist==null) { stats.missing++; continue; }

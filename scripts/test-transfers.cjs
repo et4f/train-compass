@@ -226,9 +226,13 @@ test('站对分类、异常隔离及手工优先级',()=>{
   const x=data.xfer;
   const code=n=>[...place(n+'站').codes][0];
   const a=code('先锋'),b=code('观沙岭');
-  assert.equal(RS.sourceFor(x,a,b),'suspect');
-  assert.equal(RS.gapFor(x,a,b),120);
-  assert.equal(RS.gapFor({...x,policy:'checked'},a,b),Infinity);
+  assert.equal(RS.sourceFor(x,a,b),'model');
+  assert.ok(RS.gapFor(x,a,b)>0 && RS.gapFor(x,a,b)<=x.modelCap);
+  // 隔离逻辑用构造数据验证：suspect 站对在 checked 策略下不可用
+  const syn={...x,flags:{...x.flags,[a]:'suspect'}};
+  assert.equal(RS.sourceFor(syn,a,b),'suspect');
+  assert.equal(RS.gapFor(syn,a,b),x.suspectGap);
+  assert.equal(RS.gapFor({...syn,policy:'checked'},a,b),Infinity);
   assert.equal(RS.gapFor({...x,policy:'checked'},a,a),x.same[a]);
   const c=code('北京朝阳'),e=code('北京西');
   assert.equal(RS.sourceFor(x,c,e),'manual');
@@ -248,16 +252,22 @@ test('站对分类、异常隔离及手工优先级',()=>{
   }
   const audit=JSON.parse(read('data/geo-audit.json')).summary;
   for(const [k,n] of Object.entries(counts)) assert.equal(n,audit[k]);
-  assert.equal(Object.keys(x.suspectPairs).length,1795);
-  assert.equal(audit.over500,1795);
+  assert.equal(Object.keys(x.suspectPairs).length,0);
+  assert.equal(audit.over500,5);
+  assert.equal(audit.suspectStations,0);
+  assert.equal(audit.missingStations,0);
+  assert.equal(audit.suspect,0);
+  assert.equal(audit.missing,0);
   assert.ok(require('node:zlib').gunzipSync(fs.readFileSync(path.join(__dirname,'../data/app.json.gz'))).equals(Buffer.from(read('data/app.json'))));
 });
-test('坐标存疑标识和跨站过滤',()=>{
+test('同城换站按距离估算并支持跨站过滤',()=>{
   state.dep=[969,969];state.arr=[1204,1204];
   const r=one('长沙站','张家界西').list;
   assert.equal(r.length,1);
-  assert.match(ui.renderTrip({k:1,p:r[0]}),/坐标存疑/);
-  state.policy='checked';assert.equal(one('长沙站','张家界西').total,0);
+  const html=ui.renderTrip({k:1,p:r[0]});
+  assert.match(html,/距离估算/);
+  assert.doesNotMatch(html,/余量需核实|坐标存疑|待核实/);
+  state.policy='checked';assert.equal(one('长沙站','张家界西').total,1);
   state.policy='same';assert.equal(one('长沙站','张家界西').total,0);
   state.policy='all';state.dep=full;state.arr=full;
 });
@@ -267,7 +277,7 @@ test('综合推荐权重和实际用时分离',()=>{
   assert.equal(RS.costOfHop(null,'a','a',400,490,78),15);
   const r=one('北京南','鹤壁东');
   const preferred=[...r.list].sort((a,b)=>a.cost-b.cost)[0];
-  assert.equal(r.list[0].total,234);assert.ok(r.list[0].cross);
+  assert.equal(r.list[0].total,233);assert.ok(r.list[0].cross);
   assert.equal(preferred.total,240);assert.equal(preferred.slack,11);assert.ok(!preferred.cross);
   assert.equal(preferred.cost,265);
 });

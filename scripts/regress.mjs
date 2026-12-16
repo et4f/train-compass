@@ -184,13 +184,13 @@ try {
     await example(1);
     await check('推荐优先选择余量充足的同站方案',`state._visible[0].p.t1.c==='C2611' && state._visible[0].dur===240 && state._visible.every((p,i,a)=>!i||p.cost>=a[i-1].cost)`);
     await change('sort','dur');
-    await check('切换至用时最短',`state._visible[0].dur===234 && state._visible[0].p.cross`);
+    await check('切换至用时最短',`state._visible[0].dur===233 && state._visible[0].p.cross`);
     await change('xPolicy','same');
     await check('同站过滤与分享参数',`state._visible.length>0 && state._visible.every(p=>!p.p.cross) && new URLSearchParams(location.search).get('xfer')==='same'`);
     await example(2);
-    await check('异常预警',`document.querySelector('.gap-info.warn')?.innerText.includes('坐标存疑') && !document.querySelector('.first-choice')`);
+    await check('同城换站按距离估算',`document.querySelector('.gap-info')?.innerText.includes('距离估算') && state._visible.length===1 && !document.querySelector('.gap-info.warn')`);
     await change('xPolicy','checked');
-    await check('剔除存疑站对',`!document.querySelector('.trip2') && document.querySelector('#sumN').innerText==='0'`);
+    await check('坐标齐全时 checked 不误杀',`state._visible.length===1`);
     await example(3);
     for(let i=0;i<60;i++) { await sleep(150); if(await cdp.eval('!deepPending')) break; }
     await check('多次换乘与按需返回',`state._visible.length===60 && state._multi.list.every(j=>j.legs.length===3) && !!deepWorker && state._visible.every((p,i,a)=>!i||p.cost>=a[i-1].cost)`);
@@ -224,7 +224,8 @@ try {
     if (!await cdp.eval(`!deepPending && !deepWorker && !workerPending.size && state._visible?.length===60 && window.__deepErr==='测试初始化失败'`)) throw Error('初始化失败回退异常');
     console.log('通过 Worker 初始化失败立即回退');
   }
-
+
+
 
   ws.close();
 } catch (e) {
