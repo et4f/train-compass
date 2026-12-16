@@ -10,7 +10,7 @@
 | 本地目录 | `D:\dsh\车次罗盘\` |
 | 线上 | https://et4f.github.io/train-compass/ |
 | 仓库 | `et4f/train-compass`：`main` 存源码，`gh-pages` 存发布产物（整树 force push） |
-| 当前 main / gh-pages | `d5135a6` / `e451fc8`（2026-12-16 写文档时，之后每天会变） |
+| 当前 main / gh-pages | 以 `git log` / `git ls-remote` 为准（2026-12-16 写文档时 gh-pages 为 `e451fc8`） |
 | 数据集 | 13,059 趟 / 3,320 站 / 446 城；`generated 2026-12-16T09:49:48Z`；`baseDate 2026-12-19`；开行窗口 `12-15 ~ 12-19` |
 | 版本串 | `?v=202612141345`（`index.html` 里四处） |
 | 自动更新 | `.github/workflows/refresh.yml`，每天北京 06:00 / 18:00 / 23:30 三档 |
