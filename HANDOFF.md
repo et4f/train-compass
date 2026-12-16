@@ -1,203 +1,311 @@
-> **状态更新（2026-12-09）**：本文第 4 节记录的 Worker 卡点**已解决并上线**。
-> 根因是 `arrLimit: null`（`Infinity` 过结构化克隆变成 `null`）在 Worker 里抛错，
-> 而主线程 `onmessage` 只处理 `result`/`ready`，`error` 分支没接住，所以表现成「消息发出去没有回应」。
-> 修复：`7b02f93`（Worker 端 `arrLimit === null → Infinity`）、`0bb8563`（主线程补 12 秒超时兜底、
-> 计算中不再误显示「没有车次」）。第 3 节表里第 2 条的状态以最新提交为准。
-> 线上版本 `?v=12091302`，回归 6 组可经 `BASE_URL=https://et4f.github.io/train-compass node scripts/regress.mjs` 验证。
+# 车次罗盘 · 交接说明（2026-12-16）
 
-# 车次罗盘 · 交接说明（2026-12-09）
+> 给接手的人：先看 §7「注意事项」——里面每一条都是已经踩过一次的坑。
+> 面向用户的介绍在 `README.md`；这份文档只写维护方式、数据管线和**换乘算法**。
 
-给接手的 agent：这份文档包含当前状态、正在卡住的地方、我准备怎么改、以及「做完」的判定标准。读完再动手。
-
-## 1. 项目概况
+## 1. 现状一览
 
 | 项 | 值 |
 | --- | --- |
 | 本地目录 | `D:\dsh\车次罗盘\` |
 | 线上 | https://et4f.github.io/train-compass/ |
-| 仓库 | `et4f/train-compass`，`main` 分支存源码，`gh-pages` 分支存发布产物 |
-| 数据 | `data/app.json`，15205 趟车 / 2807 座车站 / 419 座城市，基准日 2026-12-04 |
-| 数据来源 | 本仓库自己抓：`.github/workflows/refresh.yml` 每天三档（北京 06:00 / 18:00 / 23:30）跑 `scripts/crawl/01→02→03`。2026-12 起不再依赖 `night-train` 的 `data` 分支之 `full.json` |
-| 开行清单 | `01-fetch-index.mjs` 每天把当天抓到的车次号写进 `data/history/daily/<日期>.json`（保留 90 天，随源码一起提交）；`03-build.mjs` 取最近 7 天算每趟车的开行星期。某天清单条数低于窗口最大值的 70% 视为没采全，整段不用；窗口不足 7 个星期几时回退到 `data/week/mask.json`。旧存档并入用 `node scripts/migrate-history.mjs` |
-| 维护状态 | **本项目是唯一维护目标**。`et4f/night-train`（夜宿火车）已停止维护，只保留静态站点与老链接；不要再往那边加功能 |
-| 线上版本号 | `?v=12090955`（`index.html` 里的查询串，每次发布要重新生成） |
+| 仓库 | `et4f/train-compass`：`main` 存源码，`gh-pages` 存发布产物（整树 force push） |
+| 当前 main / gh-pages | `46d55fa` / `e451fc8`（2026-12-16 快照，之后每天会变） |
+| 数据集 | 13,059 趟 / 3,320 站 / 446 城；`generated 2026-12-16T09:49:48Z`；`baseDate 2026-12-19`；开行窗口 `12-15 ~ 12-19` |
+| 版本串 | `?v=202612141345`（`index.html` 里四处） |
+| 自动更新 | `.github/workflows/refresh.yml`，每天北京 06:00 / 18:00 / 23:30 三档 |
+| 维护范围 | 本项目是唯一维护目标；`et4f/night-train`（夜宿火车）已冻结，只保留静态站点与老链接，不要再往那边加功能 |
 
-### 文件职责
+数据每天变：README 里的「13015 趟 / 3314 站 / 443 城」是某天写死的，会漂；一切以 `data/app.json` 的 `meta` 为准。
 
-| 文件 | 行数 | 作用 |
-| --- | --- | --- |
-| `index.html` | ~180 | 页面骨架，含 `<script src="app.js?v=...">` |
-| `app.js` | ~900 | 全部 UI 逻辑：查询、渲染、主题、弹窗、URL 同步、`kickDeep()` |
-| `search.js` | ~300 | 路径搜索核（标签式 RAPTOR），暴露 `globalThis.RS.createRouter(DATA, ST, CIX)` |
-| `radar.js` | ~330 | 城市视图：地图、天气、出口 |
-| `worker-deep.js` | ~45 | **新增，当前未启用**：把 `search.js` 放进 Worker 跑 |
-| `style.css` | ~1900 | 令牌 + 组件样式，深/浅两套主题 |
-| `data/app.json` | 2.7 MB | 时刻表 |
-| `dist/车次罗盘.html` / `.zip` | 4.5 MB / 1.6 MB | 单文件离线版（`file://` 可用） |
-
-### 发布方式
-
-```bash
-# 1) 改完先跑回归（需本地服务）
-node server.mjs 8813 &
-PORT=8813 node scripts/regress.mjs        # 对比基线
-PORT=8813 node scripts/regress.mjs --save # 确认无误后更新基线
-
-# 2) 重建单文件
-node scripts/build-standalone.mjs
-
-# 3) 生成新版本号（index.html 里四个 ?v=）
-# 4) 推送：main 存源码，pages 存 .pub 目录
-node scripts/_api-push.mjs main "提交说明" app.js index.html "dist/车次罗盘.zip"
-node scripts/_api-push.mjs pages "提交说明" .pub
-```
-
-`.pub` 目录是发布用的临时拷贝，文件清单：`index.html style.css app.js search.js radar.js worker-deep.js README.md LICENSE screenshot.png data/app.json dist/*.zip assets/china-standard-map.png assets/fonts/*.woff2 .nojekyll`。
-
-## 2. 当前线上状态
+## 2. 架构
 
 ```
-main      d2f9c8b
-gh-pages  694db2c（15 个文件）
-?v        12090955
+index.html
+ ├─ style.css + assets/fonts/*.woff2
+ ├─ search.js     路径搜索核（纯函数 + globalThis.RS，无 DOM）
+ ├─ radar.js      「看一座城」：夜宿查询、列表、地图、天气
+ └─ app.js        「看两座城」：数据加载、时间窗、单次换乘枚举、渲染、URL 同步、Worker 调度
+        │ fetch data/app.json.gz → DecompressionStream('gzip')
+        │ 拿不到 / 魔数不对 → 退回 data/app.json
+        ▼
+      DATA = { meta, stations, cities, xfer, geo, trains }
+        ├─ 直达 + 换 1 次：app.js 内全枚举
+        └─ 换 2/3 次：worker-deep.js（importScripts('search.js')）→ RS.createRouter(DATA, ST, CIX).search(...)
 ```
 
-`app.js` 里 `DEEP_WORKER_ENABLED = false`，即 Worker 路径关闭，`kickDeep()` 走原来的内联同步计算。行为与引入 Worker 之前完全一致。
+文件职责：
 
-### 回归基线（`data/regress-baseline.json`）
-
-| 城市对 | 参数 | 方案数 | 最快（分钟） |
-| --- | --- | --- | --- |
-| 上海→拉萨 | `tr=2` | 8 | 1925 |
-| 北京→乌鲁木齐 | `tr=2` | 8 | 1341 |
-| 西安→昆明 | `tr=2,3` | 26 | 656 |
-| 上海→邯郸 | `tr=0,1,2,3` | 28 | 329 |
-| 哈尔滨→昆明 | `tr=1,2` | 21 | 1253 |
-| 乌鲁木齐→厦门 | `tr=1,2` | 20 | 1799 |
-
-改动核心算法前后必须跑，6 组全一致才算过。
-
-## 3. 已修 / 未修清单
-
-| # | 问题 | 状态 | 提交 |
-| --- | --- | --- | --- |
-| 1 | 换 2/3 次漏快方案：城市发车索引存未取模的累计分钟 | **已修**（`search.js:50` 改 `lm(...)`），上海→拉萨 45.6h → 32.05h | `67eda87` |
-| 2 | 勾选换 2/3 次时页面卡 3–6 秒 | **未完成**：提示已加，Worker 未打通 | `95450e5` / `d2f9c8b` |
-| 3 | 星期筛选按列车始发日而非上车日 | **已修**（`app.js` 三处 + `search.js` 两处），影响 317 趟非每日车 | `4bbea9b` |
-| 4 | 换 1 次汇总数字最多到 14 | **未修**：代码里找不到硬上限，需要复现者提供行号 | — |
-| 5 | 换 1 次回溯规则丢方案 | **已修**：仅当直达时刻也在窗内才丢弃 | `cab5d2a` |
-| 6 | 直达只取每城第一个站 | **判定为设计取舍，不改** | — |
-
-另外存在的样式债（不影响功能，未动）：9 段 `@media (max-width: 620px)` 待合并、地图配色未令牌化、字号未改 rem。
-
-## 4. 卡点：Worker 收不到任何回应
-
-### 现象
-
-在 `kickDeep()` 里埋点，跑上海→拉萨：
-
-```
-{"log":["posted id=1 seq=1"],"err":null}
-```
-
-`posted` 出现，`callback` 从未出现。没有 `ready`、没有 `result`、没有 `error`、连 `onerror` 都没触发。
-
-### 已排除
-
-| 怀疑点 | 结论 |
+| 文件 | 作用 |
 | --- | --- |
-| 脚本路径 / MIME | `worker-deep.js` 返回 `200 text/javascript` |
-| Worker 里没有 `window` | `search.js` 用 `typeof window !== 'undefined' ? window : globalThis`，会挂到 `globalThis` |
-| `types` 是 `Set`，跨线程变数组 | `worker-deep.js` 里 `new Set(opt.types)` 已修 |
-| `arrLimit` 的 `Infinity` 被克隆成 `null` | Worker 端已还原成 `Infinity` |
-| 初始化抛错 | `init-error` 会写 `window.__deepErr`，实测为 `null` |
+| `index.html` | 两个视图的外壳、分段控件、说明、`?v=` 版本串 |
+| `app.js` | 看两座城全部逻辑；`loadAppData()`、`xferOpt()`、`minGapAt()`、`search()`、`kickDeep()`、`bindXgChips()` |
+| `search.js` | 多轮标签搜索核（RAPTOR 变体）、`gapFor()`、`gapFloor()` |
+| `radar.js` | 看一座城（原夜宿火车）：地图、天气、夜宿列表 |
+| `worker-deep.js` | 把换 2/3 次的计算放进 Web Worker，主线程不冻结 |
+| `style.css` | HIG 风格设计系统、深浅两套主题、`.slack` 余量标签 |
+| `data/app.json` | 前端数据（发布用 `data/app.json.gz` 由 `build-gz.mjs` 现场生成，见 §7.1） |
+| `data/transfer-rules.json` | **换乘时间规则**（枢纽名单、同城手工值、同城距离模型参数） |
+| `data/station-geo.json` | 站级经纬度（TrainVis 来源），同城距离模型用 |
+| `data/history/daily/*.json` | 每天抓到的开行清单，开行星期 `m` 的唯一来源 |
+| `scripts/crawl/01→02→03` | 抓索引 → 抓时刻表 → 合成数据集 |
+| `scripts/crawl/probe-and-refresh.sh` | 本地探活：12306 恢复后自动跑管线并推送（应急用） |
+| `scripts/build-gz.mjs` | 生成 `data/app.json.gz` |
+| `scripts/build-standalone.mjs` | 生成 `dist/车次罗盘.html` / `.zip` |
+| `scripts/_api-push.mjs` | 走 GitHub Git Data API 推送（`git push` 不通时的备用通道） |
+| `scripts/regress.mjs` | 6 组回归基线对比 / `--save` 更新 |
+| `server.mjs` | 本地静态服务 |
 
-### 剩余假设
+## 3. 数据管线
 
-1. **Worker 构造成功但脚本未执行**：Chromium 对部分初始化失败只写 console、不派发事件
-2. **`onmessage` 赋值时序**：当前在 `postMessage({type:'init'})` 之后赋 `onmessage`，理论上安全，但值得改成先赋值后通信
-3. **`seq` 校验误杀**：`applyMulti()` 首行 `if (seq !== deepSeq || !state._items) return;`——但日志显示 `applyMulti` 一次都没进，符合"回调没被调用"而非"被 seq 拦截"
+### 3.1 `scripts/crawl/01-fetch-index.mjs`（抓车次索引）
 
-## 5. 我准备改的内容
+- 接口：`https://search.12306.cn/search/v1/train/search?keyword=<前缀>&date=<YYYYMMDD>`（CORS 开放）。
+- 单个查询最多返回 200 行 → 按前缀递归拆：`prefix` 满 200 行就递归 `prefix + 0..9`（`crawl(prefix, depth)`，深度上限见脚本）。
+- 前缀：默认 `['Z','N','V','Y','D','T','K','G','X','C','S']`；命令行 `node 01-fetch-index.mjs <YYYYMMDD> <PREFIX...>` 可只抓指定前缀。
+- 节流：`MIN_GAP = 550ms`；`403/429` 抛 `RATE`，退避后重试；限流时整段冷却 60s、网络错冷却 180s。
+- 产出：`data/index.json`（带 `trainNo/code/from/to/days`）、`data/index-base.json`（`baseDate/days/complete`）、`data/history/daily/<YYYY-MM-DD>.json`（当天抓到的车次号集合，保留 90 天，随源码提交）。
+- 断点续传：已抓过的日期直接跳过；只有 `complete === true` 时 `days` 才被 `03-build` 采信。
 
-### 第一步：最小复现（不改 `app.js`）
+### 3.2 `scripts/crawl/02-fetch-schedules.mjs`（抓经停时刻表）
 
-新建 `_wtest.html`，只做三件事：建 Worker、把结果写进 `document.title`、`--dump-dom` 抓取。
+- 接口：`https://kyfw.12306.cn/otn/czxx/queryByTrainNo?...&train_no=...&from_station_telecode=...&to_station_telecode=...&depart_date=<DATE>`，先访问 `leftTicket/init` 拿 Cookie。
+- `DATE` 默认今天 +3 天（`process.argv[2]` 可覆盖）；`TYPE_FILTER` 第 3 个参数可按字头过滤。
+- 并发 `CONC` 默认 4；每个文件一份 `data/schedules/<date>/<trainNo>.json`（`{code, trainNo, stops:[{station,arr,dep}]}` 或 `{empty:true, date}`）。
+- 断点续传：已有文件跳过；空表只对抓它的那天有效，隔天会重试。
+- 网络失败：`RATE` 按线性退避，其余指数退避到 90s（`3000 × 2.5^i`，上限 90s）。
+- 职责：`01` 只负责「有哪些车」，`02` 负责每趟车的经停。
 
-```html
-<script>
-const w = new Worker('worker-deep.js');
-w.onmessage = e => { document.title = 'MSG ' + JSON.stringify(e.data).slice(0, 200); };
-w.onerror = e => { document.title = 'ERR ' + (e.message || 'unknown'); };
-w.postMessage({ type: 'init', data: {}, st: {}, cix: {} });
-</script>
+### 3.3 `scripts/crawl/03-build.mjs`（合成 `data/app.json`）
+
+1. 读 `data/stations.json`（站码→`{name, city}`）和 `data/cities.json`（城市经纬度）。
+2. 读 `data/schedules/`（或本地调试 `data/sch/`）每趟车；站名去空格；字典里没有的站名用 `U:<站名>` 合成站码（城市取同车邻站）。
+3. `absolutize()`：把 `HH:MM` 序列换算成「自始发日 00:00 起的绝对分钟」，跨零点自动 +1440，同一趟车按时间单调递增补天。
+4. 开行日：
+   - 日期偏移 `d`：仅当 `index-base.json` 的 `complete === true` 时使用（目前通常为 false → 不写 `d`，按每天开处理）。
+   - 开行星期 `m`：取 `data/history/daily` 最近 7 天，单日清单条数 ≥ 窗口最大值的 70% 才算采全；7 个星期几都覆盖才用，否则回退 `data/week/mask.json`；整周出现的车不写 `m`（缺省=每天）。底稿里继承的 `m` 不认。
+5. 去重：同一趟车存在新旧两个车次号（如 K1507 / V1507，经停时刻完全相同）时只留一个，按 `PREF` 优先级：G/D/C/S/X 6 > Z/V 5 > Y 4 > K 3 > T 2 > N 1。
+6. 底稿兜底：本次没抓到原始文件的车次从上一版 `app.json` 原样保留，不让它们悄悄消失。
+7. 站/城字典只保留时刻表里用到的站；城市按站名长度排序（短名优先）。
+8. **生成换乘表 `xfer`**（见 §4）。
+9. 输出 `meta / stations / cities / xfer / geo / trains` 到 `data/app.json`。
+
+### 3.4 发布链路
+
+`.github/workflows/refresh.yml`：
+`01 → 02 → 03 → 校验数据 → build-standalone → build-gz → 组装 .pub → force push gh-pages → 提交 main 快照（data/app.json、data/history、dist/车次罗盘.zip）`。
+
+校验门（脚本内 `node -e`）：车次 < 8000 拒绝、`geo` < 200 拒绝、`m` 非法拒绝、无经停拒绝、缺车次号拒绝。
+
+## 4. 换乘算法（重点）
+
+### 4.1 数据模型
+
+`data/app.json` 里的 `xfer`：
+
+```json
+{
+  "baseSame": 12,
+  "baseDiff": 60,
+  "same": { "<站码>": 10|12|25, ... },      // 3314+ 个站，全量
+  "diff": { "A|B": 分钟, "B|A": 分钟, ... } // 同城异站，约 1.42 万对双向
+}
 ```
 
-- 连 `ready` 都收不到 → 问题在加载层，下一步查 CSP / 同源 / Worker 选项
-- 收到 `ready` 或 `init-error` → 问题在调用时序，转第二步
+由 `03-build.mjs` 在每次构建时根据 `data/transfer-rules.json` 重新生成，**不要手改 `app.json` 里的 `xfer`**。
 
-### 第二步：改 `worker-deep.js` 与 `app.js` 的接线
+### 4.2 同站换乘：分三档（`transfer-rules.json`）
+
+对每个出现在时刻表里的站，统计它每天的发车/停靠条数 `n`（`stopCount`）：
+
+| 条件 | 值 | 说明 |
+| --- | --- | --- |
+| 站名在 `hubs` 名单里 | `hubSame = 10` 分钟 | 有站内换乘通道的大枢纽，人工整理的名单（当前 177 个：北京、北京南、北京西、上海虹桥、石家庄、郑州东…） |
+| 不在名单且 `n < smallStops (30)` | `smallSame = 25` 分钟 | 一天不到 30 趟的小站（当前约 2246 个） |
+| 其余 | `baseSame = 12` 分钟 | 一般站（约 901 个） |
+
+`clamp(v) = max(5, min(180, round(v)))`。三档当前分布：10 分钟 173 站、12 分钟 901 站、25 分钟 2246 站。
+
+### 4.3 同城异站：距离模型 + 手工覆盖
+
+仅有**两站都在 `data/station-geo.json` 里有坐标**时才建模型对：
+
+```
+d    = haversine(站A坐标, 站B坐标)              // km，R = 6371
+min  = round( 20 + 2.5 × d + (城市 ∈ 北上广深 ? 5 : 0) )
+min  = clamp(min, floor=45, cap=120)
+diff["A|B"] = diff["B|A"] = min
+```
+
+- 参数在 `transfer-rules.json` 的 `cityModel`：`{base:20, perKm:2.5, bigExtra:5, bigCities:["北京","上海","广州","深圳"], floor:45, cap:120}`。
+- **缺坐标的站（当前 828 / 3320，多为 2021 年后新站）不建模型对**，查表落空时回退 `baseDiff = 60`。
+- 模型之后再用 `pairs`（15 组手工值）覆盖，键是站名；站名对不上的静默忽略：
+
+| 组合 | 分钟 |
+| --- | --- |
+| 北京朝阳↔北京西 / 丰台 / 北京 / 北京南 / 北京北 | 90 / 85 / 70 / 75 / 40 |
+| 广州↔广州南 / 广州东↔广州南 | 70 / 75 |
+| 广州白云↔广州 / 广州南 / 广州东 | 80 / 90 / 85 |
+| 武汉↔汉口 / 武汉↔武昌 / 汉口↔武昌 | 70 / 70 / 65 |
+| 西安东↔西安北 / 西安东↔西安 | 75 / 65 |
+
+当前模型产出约 14,199 对（双向 28,398 条），min 40 / max 120。
+
+### 4.4 缓冲档与余量
+
+`app.js`：
 
 ```js
-// worker-deep.js：init 里加 try/catch 并显式回包
-self.onmessage = (e) => {
-  const m = e.data || {};
-  try {
-    if (m.type === 'init') { router = self.RS.createRouter(m.data, m.st, m.cix);
-      self.postMessage({ type: 'ready' }); return; }
-    if (m.type === 'search') { /* 同现在，arrLimit null → Infinity */ }
-  } catch (err) {
-    self.postMessage({ type: 'error', id: m.id, message: String(err) });
-  }
-};
+const XFER_BUF = { cautious: 15, normal: 0, rush: -5 };
+function xferOpt() { return { ...DATA.xfer, buf: XFER_BUF[state.buf] || 0 }; }
+function minGapAt(arrCode, depCode) { return RS.gapFor(xferOpt(), arrCode, depCode, 12, 60); }
 ```
 
-`app.js` 侧：
+- UI `#xgChips`：保守 +15 / 标准 0 / 赶时间 −5，`state.buf` 默认 `normal`。
+- 实际接续要求 = 表值 + 缓冲（`Math.max(0, v + buf)`）。
+- 每条换乘显示「等 X 分 · 余 Y 分」：`slack = wait − need`；`slack === 0` 显示「刚好」，`slack <= 5` 标红 `.tight`。
+- 值来自 `app.js` 卡片渲染中 `hops.push({ …, wait, need, slack })`（约 855 行）。
 
-1. `onmessage` 必须在 `postMessage` **之前**赋值
-2. 加 `ready` 握手：`init` 回包前不进队列，避免第一发丢失
-3. `workerPending` 增加超时（3 秒），超时回调 `cb(null)` 走内联兜底
-4. `applyMulti` 的 `seq` 校验保留，但增加一条日志变量 `window.__deepDiag`，仅在 `?debug=1` 时写入
+### 4.5 搜索核 `search.js`（RAPTOR 变体）
 
-### 第三步：验证与收尾
+参数：`MAX_ROUNDS = 4`（最多 4 趟车 = 换 3 次）、`LABELS_PER_STOP = 8`、`MAX_WAIT = 360` 分钟（单次候车超过 18h 不算接续）、`HORIZON = 3×1440` 分钟。
+
+- 轮次定义：第 0 轮 = 在起点；第 1 轮 = 已坐 1 趟（直达）；第 k 轮 = 已坐 k 趟（换 k−1 次）。同一趟车中途继续坐不增加轮次。
+- 索引用「当天时刻 `t = lm(dep)`」排序的 `byStation`（站→发车事件）和 `cityDep`（城市→所有站的发车事件）。`eachDeparture` / `eachCityDeparture` 从 `minAbs` 起环形扫一遍（二分找起点，最多 1440 分钟）。
+- 第 1 轮：从 `fromCodes` 每个站的所有发车事件出发，向后展开到该车所有后续站，`push()` 到 `perRound[1]`。
+- 第 r 轮（r=2..4）：对上一轮每个站的每个标签 `L`：
+  - `minAbs = L.arr + floorGap`（`gapFloor` = `xfer` 表里最小表值 + 缓冲，保证不漏掉 10 分钟那种接续）；
+  - 在**同城所有站**的出发事件里找车（`eachCityDeparture(city, …)`）；
+  - 逐个判 `needGap = gapFor(xfer, L所在站码, 上车站码, minSame, minDiff)`，要求 `absDep − L.arr ≥ needGap`；
+  - `absDep − L.arr > MAX_WAIT` 则停止；
+  - 排除同一趟车（`L.prev.trip === e.ti`）；
+  - 展开到后续站，`push()` 到 `perRound[r]`。
+- `gapFor` 逻辑（**同城异站换乘不额外扩散，直接在 cityDep 里用 `gapFor` 扣时间**）：
+  ```js
+  same 站: v = xfer.same[code] || xfer.baseSame (12)   → max(0, v + buf)
+  异站:    v = xfer.diff["A|B"] ?? xfer.diff["B|A"] ?? xfer.baseDiff (60) → max(0, v + buf)
+  ```
+  没有 `xfer` 时退回旧的 `minSame / minDiff`。
+- 标签支配：到达更早、乘车次数更少、且（`arr − start`）不更长的旧标签支配新标签。每站每轮保留混合标签：最早到达的 4 个 + `start` 最大的（总时长最短的）3 个，去重 ≤ `LABELS_PER_STOP = 8`。
+- 开行日按**上车日**判：`boardingDay(minAbs) = ((day − 1 − floor(minAbs/1440)) % 7 + 7) % 7 + 1`；`okTrip` 检查 `types` 与 `t.m`。
+- 回溯：`rebuild(L, destCode)` 沿 `prev` 链还原每段的 `trip / boardCode / alightCode / depAbs / arrAbs`。
+- 输出：`ladder`（每轮最快到达）、`journeys`（去重后的所有可还原行程）、`perRound`。
+- 单次换乘不走 `search.js`：`app.js` 里全枚举（直达不到就枚举 A 城出发的每一段 → 中转城 → 能到 B 城的第二程），按 `(t1.c, t2.c)` 去重取最快；按中转城市先取 10 个、再补 4 个，共展示最多 14 条，`total = best.size` 是全部组合数。
+
+### 4.6 算例
+
+| 场景 | 结果 |
+| --- | --- |
+| 北京西 → 鹤壁东，换 1 次，标准档 | 石家庄换乘 16 分钟：`need = 10`（枢纽）→ 余 6 分，通过 |
+| 同上，保守档（+15） | `need = 25`，16 分钟不满足 → 被挡掉；26 分钟接续显示「余 1 分」标红 |
+| 同上，赶时间档（−5） | 10 分钟接续显示「余 5 分」通过 |
+| 北京朝阳 → 北京西 | 90 分钟（手工覆盖），60 分钟接续会被拒 |
+| 北京朝阳 ↔ 北京丰台 / 北京 / 北京南 / 北京北 | 85 / 70 / 75 / 40 |
+| 上海虹桥 → 上海 | 60 分钟（模型算出来约 60） |
+| 郑州 → 郑州东 | 51 分钟（模型） |
+| 天津 → 天津西；北京南 → 北京 | 45 分钟（下限） |
+| 广州白云 → 广州南 | 90 分钟（手工覆盖；缺坐标，不能只靠模型） |
+| 小站（<30 趟/天）同站换乘 | 25 分钟 |
+
+### 4.7 改换乘参数的流程
+
+1. 改 `data/transfer-rules.json`（`hubs` 名单、`pairs` 手工值、`cityModel` 参数）或 `data/station-geo.json`（补坐标）。
+2. `node scripts/crawl/03-build.mjs`（看日志里的「换乘表：按枢纽 N 站、按小站 N 站、同城距离 N 对、手工加码 N 对」）。
+3. `node scripts/build-gz.mjs`（**必须**，否则前端读旧 gz）。
+4. 本地验证（`node server.mjs 8813` + `PORT=8813 node scripts/regress.mjs`）；**改了阈值/模型就要 `PORT=8813 node scripts/regress.mjs --save` 重存基线**。
+5. 发布：`node scripts/build-standalone.mjs` → 更新 `?v=` → 组装 `.pub` → `node scripts/_api-push.mjs main ...` + `pages ...`。
+
+当前回归基线（`data/regress-baseline.json`）：上海→拉萨 tr=2 8 条 /最快 1841；北京→乌鲁木齐 tr=2 16 / 1341；西安→昆明 tr=2,3 92 / 608；上海→邯郸 tr=0,1,2,3 105 / 292；哈尔滨→昆明 tr=1,2 69 / 1253；乌鲁木齐→厦门 tr=1,2 22 / 1799。
+
+## 5. 前端要点
+
+- **数据加载**：`loadAppData()` 先 `fetch('data/app.json.gz')`，检查 `1f 8b` 魔数后 `DecompressionStream('gzip')`；失败/拿不到退回 `data/app.json`。`data/app.json.gz` 由 `build-gz.mjs` 产出：`.gitignore` 里挡着它，**工作流每次发布现场生成并放进 `.pub`/`gh-pages`**，`main` 的快照提交也不含它（该文件历史上曾被误跟踪，2026-12-16 已 `git rm --cached` 取消跟踪；记住 `.gitignore` 拦不住已跟踪文件）。
+- **离线单文件**：`build-standalone.mjs` 把 CSS/JS/数据内联进 `dist/车次罗盘.html`，数据挂在 `window.__NIGHT_DATA__`；`radar.js` 用 `document.body.classList.contains('offline')` 跳过天气请求（不是死代码）。离线版不更新。
+- **Worker**：`DEEP_WORKER_ENABLED = true`（`app.js:928`），`kickDeep()` 把 2/3 次换乘发到 `worker-deep.js`（`init` → `ready`，`search` → `result`），12 秒超时兜底走主线程。Worker 在 `file://` 下可用性差，离线版退回内联。
+- **日期条**：`#dayChips` 可多选；`state.days` 是相对基准日的偏移集合（`?day=` 单个或逗号列表）；没写 `d` 的车当作每天都开；每天开但 `m` 受限的车按 `m` 过滤。日期选项从「今天」起 7 天（`dayInfo` 用真实当天算星期，不用数据基准日）。`数据里 baseDate 与真实当天不一定一致`，日期条只影响 `d` 与星期过滤，不影响时刻表本身。
+- **地图**：`radar.js` 用自然资源部标准地图（GS(2016)1614），兰伯特等角圆锥投影参数写死在前端。
+- **URL 参数**：`from` `to` `d0` `d1` `a0` `a1` `day` `tr` `sort` `hub` `tab` `rcity` `theme` `buf`（`cautious|normal|rush`）。
+
+## 6. 本地跑 / 验证 / 发布
 
 ```bash
-PORT=8813 node scripts/regress.mjs   # 6 组必须全部一致
+# 本地打开
+node server.mjs 8812            # http://127.0.0.1:8812/
+
+# 只重建数据（不重新抓取，用 data/schedules/ 下已有文件）
+node scripts/crawl/03-build.mjs
+node scripts/build-gz.mjs
+node scripts/build-standalone.mjs
+
+# 回归（需先起本地服务）
+node server.mjs 8813 &
+PORT=8813 node scripts/regress.mjs          # 对比基线
+PORT=8813 node scripts/regress.mjs --save   # 确认变化是有意的，重存基线
+# 也可以直接测线上：BASE_URL=https://et4f.github.io/train-compass node scripts/regress.mjs
+
+# 发布（正常网络）
+git add ... && git commit -m "..."
+git push origin main
+# 或走 API 备用通道（github.com:443 不通时）
+node scripts/_api-push.mjs main "提交说明" app.js index.html data/app.json ...
+node scripts/_api-push.mjs pages "提交说明" .pub
+
+# 用 GitHub Actions 手动触发一次全量更新
+gh workflow run refresh.yml -R et4f/train-compass
 ```
 
-一致 → 清掉诊断代码、`DEEP_WORKER_ENABLED = true`、发布；不一致 → 回退 flag，记录差异。
+`.pub` 目录的完整清单（缺 `worker-deep.js` 线上会退回主线程）：`index.html style.css app.js search.js radar.js worker-deep.js README.md LICENSE screenshot.png data/app.json data/app.json.gz dist/*.zip assets/china-standard-map.png assets/fonts/*.woff2 .nojekyll`。
 
-## 6. 「做完」的判定标准
+## 7. 注意事项（务必读）
 
-第 2 条真正完成需要同时满足：
+1. **改完 `app.json` 必须 `node scripts/build-gz.mjs`**。前端优先读 `data/app.json.gz`；只改 `app.json` 不重新压 gz，页面还是旧数据（现象：规则里写了 10 分钟，页面仍按 12 分钟算）。`.gitignore` 里虽写了它，但文件曾被跟踪留在 `main` 里（2026-12-16 才 `git rm --cached`）；`git reset --hard` 后本地旧 gz 仍在，必须重跑。
+2. **`?v=` 一定要更新**（`index.html` 四处：style.css、search.js、radar.js、app.js）。不改用户会拿到缓存里的旧 JS。
+3. **文件是 CRLF**。用 Python 改文件要 `open(..., newline='')` 读再以 `newline='\r\n'` 写，否则整文件 diff 或旧的 `old` 字符串匹配不上。
+4. **改了换乘阈值/模型必须重存回归基线**（`PORT=8813 node scripts/regress.mjs --save`），否则下次回归一定报不一致。存之前先确认变化的 6 组是预期的。
+5. **每天数据在变，本地通常落后**。动手前先 `git -c http.sslBackend=openssl fetch origin && git reset --hard origin/main`（或至少 fetch 看 remote），推送前再确认 remote 没有新快照；冲突时以 remote 最新快照为底，别用旧 `app.json` 覆盖。
+6. **本机 git 的坑**：
+   - schannel 可能报 `SEC_E_NO_CREDENTIALS` → 加 `-c http.sslBackend=openssl`（有时 warning 忽略后也能用）。
+   - 凭据助手会覆盖 Authorization 头 → 用 `-c credential.helper= -c http.extraHeader="Authorization: Basic <b64>"` 这种一次性方式，或直接用 `scripts/_api-push.mjs`。
+   - `github.com:443` 会间歇性 `Recv failure: Connection was reset`。此时用 `_api-push.mjs`（走 `api.github.com`）；token 在 `D:\dsh\夜宿火车\.token.txt`（`ghp_…`，scope `repo`+`workflow`，`scripts/_api-push.mjs` 默认读它）——**绝不要把 token 写进任何被提交的文件**。
+   - `_api-push.mjs` 的 main 模式只更新列出的文件；没列的文件不会动。pages 模式用 `.pub` 整棵树 force 更新 gh-pages。
+7. **Pages 边缘缓存约 10 分钟**。推送后立刻访问可能还是旧的（本次踩过：gh-pages 上 blob 已更新、线上还返回旧 gz）。验证方法：用 GitHub API 取 `gh-pages` 树里 `data/app.json.gz` 的 blob sha 与本地 `git hash-object` 比对；或等 10 分钟再拉。Pages 的缓存键不含 query，加 `?cb=` 不一定绕得开。
+8. **12306 限流与断连是常态**：
+   - `search.12306.cn`：`RATE 403/429`，本地 IP 烧穿后全部前缀都 403，冷却一轮（约 10 分钟）后恢复。`01` 有 60s/180s 冷却与退避，别在本地连续硬刷全量。
+   - Runner 出口偶发 `fetch failed`：`01/02` 已有指数退避（3s→90s）；workflow 三档 cron + 随机等待 + 探活就是为此。若某天快照没更新，先看 Actions 日志，再决定是否手动 `gh workflow run`。
+   - **不要一次只抓部分前缀就以为抓全**：`01` 会覆盖写 `index.json`，分批抓会互相覆盖；一次抓全或按需重抓要有计划。
+9. **开行星期 `m` 的来源是 `data/history/daily/`**（最近 7 天，单日低于窗口最大值 70% 的日子不使用）。某天没采到就别拿它当真；窗口不足 7 个星期几时回退 `data/week/mask.json`（2026-12-01 的完整采样）。历史文件随源码提交，**删了要等一周才能重采**。`daysReliable` 目前是 `false`（`index-base.json.complete !== true`），`d` 日期偏移不会写入，不要手改它会让日期筛选误杀车次。
+10. **`station-geo.json` 有 828 个站缺坐标**（2021 年后新站为主：北京朝阳、广州白云、兴隆镇西、密云…）。缺坐标的同城对不会建模型，查表回退 `baseDiff = 60`。要补：在 `data/station-geo.json` 里按 `站名: [经度, 纬度]` 加，重跑 `03-build`。
+11. **枢纽名单是人工整理的 177 个站名**（`transfer-rules.json.hubs`）。站名对不上会静默忽略；新增时要写时刻表里的正式站名（`stations.json` 的 `name`）。
+12. **没有官方「便捷换乘站」接口**：12306 App 里的换乘引导是页面不是数据；所以这是产品判断，调整档位/默认值前先跟项目负责人确认。默认缓冲是「标准」(0)，保守档才是交通上的安全值，不要擅自把默认改成 +15 或 −5。
+13. **Worker / 离线版**：`worker-deep.js` 必须被复制进 `.pub` 和 gh-pages（workflow 已包含）。离线 `dist/车次罗盘.html` 的数据是打包时快照，不会跟着线上更新；它靠 `body.offline` 跳过天气请求，别删那段判断。
+14. **单文件版的打包依赖脚本结构**：`build-standalone.mjs` 用正则匹配 `<script src="...?v=...">` 和 `<link ...>`，改了标签结构要同步改它；样式表/脚本顺序不能乱（`search.js` 必须在 `app.js` 前）。
+15. **终端编码**：Windows 控制台里中文日志可能显示乱码（脚本与数据文件本身是 UTF-8）；别把控制台乱码当成文件损坏。`.bat` 文件是 GBK 编码，改它要用 GBK 写。
+16. **回归脚本退出/后台**：`regress.mjs` 会起无头浏览器（Edge），跑完可能不自动退出；用后台任务并在看到输出后结束进程。服务端口用 `PORT=` 指定，避免和残留服务冲突。
+17. **看数据是否真的发布成功**：不要只看 `git status` 或 API 返回。逐层核对：本地 `data/app.json` → `.pub/data/app.json.gz` → remote `gh-pages` blob sha → 线上 curl 解压后的字段与条数。
 
-1. **结果不变**：`node scripts/regress.mjs` 输出「全部与基线一致」
-2. **主线程不冻结**：勾「换 2 次」后，计算期间页面能滚动、能点击下拉、按钮有按压反馈
-3. **兜底有效**：把 `worker-deep.js` 临时改名后重跑，页面仍能出结果（走内联），只是又卡起来
-4. **离线版不受影响**：`dist/车次罗盘.html` 双击打开仍能出结果（`file://` 下不出 Worker）
-5. **线上一致**：发布后 `app.js` 本地与线上 `git hash-object` 相同
+## 8. 已知问题 / 待办
 
-## 7. 约束与坑
+- 828 个站缺坐标（同城换站退回 60 分钟，偏保守/偏松视组合而定）。
+- 换乘 2/3 次是标签式剪枝搜索，不保证全局最优；界面已与「换 1 次全枚举」分开标注。
+- 便民换乘站名单（177 个）靠人工维护，不是 12306 官方标识。
+- 票价是按里程与车种费的估算（误差约 ±30%），不是 12306 实价；不看余票、不是实时。
+- `data/history/daily` 有断档时开行星期可能暂缺（退化为每天开），需要等下一周补全。
+- README 里的数字（13015 趟 / 3314 站 / 443 城）是某天写死的，会漂；需要时改成「约」或按 `meta` 更新。
 
-- **不要改 `search.js` 的算法**。它已修过一处（`lm` 取模），现在行为是基线，任何算法改动都会让回归基线失效。
-- **`?v=` 必须更新**。`index.html` 里四个 `?v=` 是防缓存的，不更新用户会拿到旧文件。`build-standalone.mjs` 用正则匹配带查询串的 `<script src>`，改标签结构要同步改它。
-- **单文件版靠 `body.offline` 判断**：`radar.js` 的 `getWx()` 用 `document.body.classList.contains('offline')` 跳过天气请求，不要把这段当死代码删掉。
-- **本轮已踩的坑**：探针页写在临时目录（不同源，iframe 拿不到 `contentDocument`）；`--dump-dom` 的输出去用正则匹配 JSON，四次都失败，改用 `indexOf('JSON:')` + `indexOf('</pre>')`。
-- **验证要双向**：过去五轮回归都是"新功能点一下能出结果"就算过，漏掉了"旧功能还能不能用"。改完至少反向操作一次（点进去再点回来、切页签再切回）。
+## 9. 一分钟验证清单
 
-## 8. 建议给接手者的第一句话
+```bash
+# 1) 本地数据完整
+node -e "const d=require('./data/app.json');console.log(d.meta.trainCount, Object.keys(d.xfer.same).length, Object.keys(d.xfer.diff).length)"
 
-先跑一次 `PORT=8813 node scripts/regress.mjs`，确认现在是绿的；然后按第 5 节第一步写 `_wtest.html`，把 Worker 到底通不通搞成二值事实，再决定改哪一层。
+# 2) 本地页面：换乘余量存在
+node server.mjs 8813 &
+# 打开 http://127.0.0.1:8813/?tab=pair&from=北京西&to=鹤壁东&tr=1
+# 期望：石家庄换乘 16 分钟显示「余 6 分」；切到保守档 → 被挡或「余 1 分」红
 
-## 9. 换乘接续时间按站计算（2026-12-14）
+# 3) 回归
+PORT=8813 node scripts/regress.mjs
 
-固定 20 / 60 分钟已废弃。现在：
-
-- `data/transfer-rules.json`：`baseSame 12 / baseDiff 60 / hubSame 10 / smallSame 25 / smallStops 30`，`hubs` 是「有站内换乘通道」的站名单（按站名，构建时解析成站码，对不上就忽略），`pairs` 是同城异站的手工加码（北京朝阳↔北京西 90、↔丰台 85、↔北京 70；广州↔广州南 70、广州东↔广州南 75；武汉↔汉口 70、武汉↔武昌 70、汉口↔武昌 65）。
-- `scripts/crawl/03-build.mjs` 生成 `xfer: { baseSame, baseDiff, same:{站码:分钟}, diff:{"A|B":分钟} }` 写进 `app.json`；`same` 覆盖全部 3314 站，`diff` 只有 16 条（8 对双向）。
-- `search.js`：`gapFor(xfer, arrCode, depCode, fallbackSame, fallbackDiff)` 与 `gapFloor(...)` 挂在 `window.RS`；`search()` 收 `opt.xfer`，第 2 轮起用 `floorGap` 做下界、`gapFor` 逐对判接续。
-- `app.js`：`xferOpt()` = `DATA.xfer` + 当前缓冲（`XFER_BUF`：保守 +15 / 标准 0 / 赶时间 −5），`minGapAt()` 同时服务单次换乘枚举与卡片「余 N 分」；`#xgChips` 三档。
-- **改了阈值必须重存回归基线**：`PORT=8813 node scripts/regress.mjs --save`，否则下次会报不一致。
-- 数据坑：`app.js` 先取 `data/app.json.gz`，**改完 `app.json` 必须跑 `node scripts/build-gz.mjs`**，否则页面读到的是旧 gz（这次就踩了：xfer 有表但页面按 12 分钟算）。
-
-**本地/远端分叉**：本轮推送时 `github.com:443` 不通，用 `scripts/_api-push.mjs` 提交（远端 main `82e0e33`、gh-pages `1be60ff`）；本地 `99bf1ba` 内容相同但 sha 不同。网络恢复后 `git fetch && git reset --hard origin/main` 对齐即可。
+# 4) 线上
+# https://et4f.github.io/train-compass/ 首屏能出结果，控制台无报错
+```
