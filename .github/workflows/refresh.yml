@@ -74,6 +74,9 @@ jobs:
       - name: 合成数据集
         run: node scripts/crawl/03-build.mjs
 
+      - name: 换乘时间复核与坐标审计
+        run: node scripts/geo-check.mjs
+
       - name: 校验数据
         run: |
           node -e '
@@ -83,6 +86,9 @@ jobs:
             console.log(`列车 ${n} / 车站 ${s} / 城市 ${c} / geo ${Object.keys(d.geo || {}).length}`);
             if (n < 8000) { console.error("::error::车次数量异常偏少，拒绝发布"); process.exit(1); }
             if (!d.geo || Object.keys(d.geo).length < 200) { console.error("::error::geo 缺失"); process.exit(1); }
+            // 换乘表必须已经过 geo-check 复核：缺字段说明换了旧版构建或漏跑一步，前端会静默退化成旧模型
+            if (!d.xfer || !d.xfer.manual || !d.xfer.flags || !d.xfer.suspectPairs || !d.xfer.modelCap) { console.error("::error::换乘表未复核（缺 xfer 审计字段）"); process.exit(1); }
+            console.log(`换乘表：异站 ${Object.keys(d.xfer.diff || {}).length / 2} 对，模型上限 ${d.xfer.modelCap} 分，存疑站 ${Object.keys(d.xfer.flags).length} 个`);
             // 开行星期：必须是 1..7 的非空数组。字段整体缺失说明构建脚本退化了，
             // 前端会静默不过滤星期筛选，属于悄悄坏掉，必须拦住。
             const withM = d.trains.filter(t => t.m).length;
@@ -127,6 +133,6 @@ jobs:
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           # 逐日开行清单一起入库：它是「每周X」标注的唯一来源，丢了只能等一周重采
-          git add data/app.json data/history dist/车次罗盘.zip
+          git add data/app.json data/history data/geo-audit.json dist/车次罗盘.zip
           git diff --staged --quiet || git commit -m "时刻表 $(date -u +%F) 快照"
           git push origin HEAD:main

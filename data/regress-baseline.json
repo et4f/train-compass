@@ -1,38 +1,44 @@
 {
   "上海→拉萨 tr=2": {
-    "sum": "8",
-    "sumText": "换 2 次 8 上海 → 拉萨",
-    "cards": 8,
+    "worker": true,
+    "sum": "15",
+    "sumText": "换 2 次 15 上海 → 拉萨",
+    "cards": 15,
     "fastest": 1841
   },
   "北京→乌鲁木齐 tr=2": {
-    "sum": "16",
-    "sumText": "换 2 次 16 北京 → 乌鲁木齐",
-    "cards": 16,
-    "fastest": 1341
+    "worker": true,
+    "sum": "60",
+    "sumText": "换 2 次 60 北京 → 乌鲁木齐",
+    "cards": 60,
+    "fastest": 1379
   },
   "西安→昆明 tr=2,3": {
-    "sum": "92",
-    "sumText": "换 2 次 53 · 换 3 次 39 西安 → 昆明",
+    "worker": true,
+    "sum": "120",
+    "sumText": "换 2 次 60 · 换 3 次 60 西安 → 昆明",
     "cards": 60,
-    "fastest": 608
+    "fastest": 587
   },
   "上海→邯郸 tr=0,1,2,3": {
-    "sum": "105",
-    "sumText": "直达 3 · 换 1 次 14 · 换 2 次 36 · 换 3 次 52 上海 → 邯郸",
+    "worker": true,
+    "sum": "137",
+    "sumText": "直达 3 · 换 1 次 14 · 换 2 次 60 · 换 3 次 60 上海 → 邯郸",
     "cards": 60,
     "fastest": 292
   },
   "哈尔滨→昆明 tr=1,2": {
-    "sum": "69",
-    "sumText": "换 1 次 14 · 换 2 次 55 哈尔滨 → 昆明",
+    "worker": true,
+    "sum": "74",
+    "sumText": "换 1 次 14 · 换 2 次 60 哈尔滨 → 昆明",
     "cards": 60,
     "fastest": 1253
   },
   "乌鲁木齐→厦门 tr=1,2": {
-    "sum": "22",
-    "sumText": "换 1 次 14 · 换 2 次 8 乌鲁木齐 → 厦门",
-    "cards": 22,
+    "worker": true,
+    "sum": "74",
+    "sumText": "换 1 次 14 · 换 2 次 60 乌鲁木齐 → 厦门",
+    "cards": 60,
     "fastest": 1799
   }
 }

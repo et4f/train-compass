@@ -11,6 +11,9 @@ const css = read('style.css');
 const js = read('app.js');
 const radar = read('radar.js');
 const search = read('search.js');
+// 单文件版在 Blob Worker 里执行同一份搜索核。浏览器禁用 Worker 时由页面直接计算。
+const worker = search + '\n' + read('worker-deep.js').replace(/^importScripts\([^)]*\);/m,'');
+const workerText = JSON.stringify(worker).replace(/</g,'\\u003c');
 const data = read('data/app.json');
 
 // 底图直接内联成 data URI，单文件版才不会缺图
@@ -34,9 +37,9 @@ let out = html
   .replace('<b>声明</b>与 12306 无关联', '<b>声明</b>这是离线单文件版，时刻表已打包在文件里，不联网、不更新。与 12306 无关联')
   .replace('</head>', '<style>' + inlineFonts(css) + '</style>\n</head>')
   .replace('<body>', '<body class="offline">')
-  .replace(/<script src="search\.js(\?[^"]*)?"><\/script>/, `<script>\n${search}\n</script>`)
+  .replace(/<script src="search\.js(\?[^"]*)?"><\/script>/, () => `<script>\n${search}\nwindow.__ROUTER_WORKER__ = ${workerText};\n</script>`)
   .replace(/<script src="radar\.js(\?[^"]*)?"><\/script>/, `<script>\n${radar.split('assets/china-standard-map.png').join(mapUri)}\n</script>`)
-  .replace(/<script src="app\.js(\?[^"]*)?"><\/script>/, `<script>window.__NIGHT_DATA__ = ${safeJson};</script>\n<script>\n${js}\n</script>`);
+  .replace(/<script src="app\.js(\?[^"]*)?"><\/script>/, () => `<script>window.__NIGHT_DATA__ = ${safeJson};</script>\n<script>\n${js}\n</script>`);
 
 // 去掉原本的外链样式与脚本引用
 out = out.replace(/<link rel="stylesheet" href="style\.css(\?[^"]*)?" \/>/, '');

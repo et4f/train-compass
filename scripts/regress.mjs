@@ -92,13 +92,12 @@ async function connect(port, timeoutMs = 20000) {
 /* ---------------- 单例浏览器 ---------------- */
 
 const ud = mkdtempSync(join(tmpdir(), 'regress-'));
-const debugPort = 9300 + (process.pid % 300);
+const debugPort = 21600 + (process.pid % 900);
 const browser = spawn(
   EDGE,
   [
     '--headless=new',
     '--disable-gpu',
-    '--no-sandbox',
     '--no-first-run',
     `--user-data-dir=${ud}`,
     `--remote-debugging-port=${debugPort}`,
@@ -106,7 +105,7 @@ const browser = spawn(
     '--hide-scrollbars',
     'about:blank',
   ],
-  { stdio: 'ignore' }
+  { stdio: 'ignore', windowsHide: true }
 );
 
 /* ---------------- 主流程 ---------------- */
@@ -125,7 +124,7 @@ try {
   await cdp.send('Runtime.enable');
 
   for (const [from, to, tr] of CASES) {
-    const url = `${BASE}/index.html?tab=pair&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&${tr}&sort=dur`;
+    const url = `${process.env.FILE || BASE + '/index.html'}?tab=pair&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&${tr}&sort=dur`;
     await cdp.send('Page.navigate', { url });
 
     const t0 = Date.now();
@@ -149,6 +148,7 @@ try {
           };
           const mins = durs.map(parse).filter((x) => x != null);
           return JSON.stringify({
+            worker: !!deepWorker,
             sum: sum,
             sumText: sumText,
             cards: cards.length,
@@ -171,6 +171,61 @@ try {
     );
   }
 
+  if (process.argv.includes('--smoke')) {
+    const check=async (msg,expr)=>{
+      const ok=await cdp.eval(expr);
+      if (!ok) throw Error('检查失败 '+msg);
+      console.log('通过',msg);
+    };
+    const example=async i=>cdp.eval(`document.querySelectorAll('#examples button')[${i}].click()`);
+    const change=(id,val)=>cdp.eval(`document.getElementById('${id}').value='${val}';document.getElementById('${id}').dispatchEvent(new Event('change'))`);
+    await example(0);
+    await check('上海站精确匹配与虹桥接续',`document.querySelector('#toHint').innerText.includes('仅 上海站') && document.querySelector('#sort').value==='smart' && state._visible.length===1 && state._visible[0].p.t1.c==='G900' && state._visible[0].p.t2.c==='G7358'`);
+    await example(1);
+    await check('推荐优先选择余量充足的同站方案',`state._visible[0].p.t1.c==='C2611' && state._visible[0].dur===240 && state._visible.every((p,i,a)=>!i||p.cost>=a[i-1].cost)`);
+    await change('sort','dur');
+    await check('切换至用时最短',`state._visible[0].dur===234 && state._visible[0].p.cross`);
+    await change('xPolicy','same');
+    await check('同站过滤与分享参数',`state._visible.length>0 && state._visible.every(p=>!p.p.cross) && new URLSearchParams(location.search).get('xfer')==='same'`);
+    await example(2);
+    await check('异常预警',`document.querySelector('.gap-info.warn')?.innerText.includes('坐标存疑') && !document.querySelector('.first-choice')`);
+    await change('xPolicy','checked');
+    await check('剔除存疑站对',`!document.querySelector('.trip2') && document.querySelector('#sumN').innerText==='0'`);
+    await example(3);
+    for(let i=0;i<60;i++) { await sleep(150); if(await cdp.eval('!deepPending')) break; }
+    await check('多次换乘与按需返回',`state._visible.length===60 && state._multi.list.every(j=>j.legs.length===3) && !!deepWorker && state._visible.every((p,i,a)=>!i||p.cost>=a[i-1].cost)`);
+    await cdp.send('Emulation.setDeviceMetricsOverride',{width:375,height:812,deviceScaleFactor:1,mobile:true});
+    for (const i of [3,0,1,2]) {
+      if (i!==3) await example(i);
+      await sleep(250);
+      await check('375px 宽度示例 '+i,`document.documentElement.scrollWidth<=375 && [...document.querySelectorAll('.trip2')].every(t=>t.scrollWidth<=t.clientWidth)`);
+      if (process.env.SHOTS) {
+        await cdp.eval("window.scrollTo({top:document.querySelector('#sumN').getBoundingClientRect().top+scrollY-28,behavior:'instant'})");
+        await sleep(100);
+        const pic=await cdp.send('Page.captureScreenshot',{format:'png'});
+        writeFileSync(join(process.env.SHOTS,'demo'+i+'.png'),Buffer.from(pic.data,'base64'));
+      }
+    }
+    await cdp.eval("state.to=''; search()");
+    await check('早退同步',`!new URLSearchParams(location.search).has('to') && !document.querySelector('#sumTip').innerText`);
+  }
+
+  if (process.argv.includes('--smoke')) {
+    // 验证 Worker 初始化异常时，页面是否立即回退到同一搜索核。
+    await cdp.eval(`if(deepWorker)deepWorker.terminate();deepWorker=null;
+      class InitErrorWorker {
+        postMessage(m){if(m.type==='init')setTimeout(()=>this.onmessage({data:{type:'init-error',message:'测试初始化失败'}}),0)}
+        terminate(){}
+      }
+      window.Worker=InitErrorWorker;
+      state._multiKey=null;
+      document.querySelectorAll('#examples button')[3].click();`);
+    for (let i=0;i<25;i++) {await sleep(150); if(await cdp.eval('!deepPending'))break;}
+    if (!await cdp.eval(`!deepPending && !deepWorker && !workerPending.size && state._visible?.length===60 && window.__deepErr==='测试初始化失败'`)) throw Error('初始化失败回退异常');
+    console.log('通过 Worker 初始化失败立即回退');
+  }
+
+
   ws.close();
 } catch (e) {
   console.error('回归失败：', e.message);
@@ -186,12 +241,15 @@ try {
 /* ---------------- 与基线对比 ---------------- */
 
 const file = 'data/regress-baseline.json';
-if (process.argv.includes('--save')) {
+if (process.exitCode) {
+  console.error('测试未完成，未保存基线');
+} else if (process.argv.includes('--save')) {
+  if (Object.keys(results).length !== CASES.length || Object.values(results).some(r=>r.error || !r.worker)) throw Error('查询不完整，拒绝保存');
   writeFileSync(file, JSON.stringify(results, null, 2), 'utf8');
   console.log('\n基线已写入', file);
 } else if (existsSync(file)) {
   const base = JSON.parse(readFileSync(file, 'utf8'));
-  let bad = 0;
+  let bad = results && Object.keys(results).length===CASES.length ? 0 : 1;
   for (const k of Object.keys(results)) {
     const a = base[k];
     const b = results[k];
@@ -200,6 +258,8 @@ if (process.argv.includes('--save')) {
       continue;
     }
     const diff = [];
+    if (b.error) diff.push(b.error);
+    if (FORCE_WORKER && !b.worker) diff.push('Worker 未启动');
     if (a.sum !== b.sum) diff.push(`sum ${a.sum}→${b.sum}`);
     if (a.cards !== b.cards) diff.push(`cards ${a.cards}→${b.cards}`);
     if (a.fastest !== b.fastest) diff.push(`fastest ${a.fastest}→${b.fastest}`);
@@ -208,5 +268,7 @@ if (process.argv.includes('--save')) {
       bad++;
     }
   }
+  if (bad) process.exitCode = 1;
   console.log(bad ? `\n${bad} 组与基线不同` : '\n全部与基线一致');
 }
+

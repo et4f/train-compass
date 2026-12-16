@@ -12,7 +12,7 @@
 | 仓库 | `et4f/train-compass`：`main` 存源码，`gh-pages` 存发布产物（整树 force push） |
 | 当前 main / gh-pages | 以 `git log` / `git ls-remote` 为准（2026-12-16 写文档时 gh-pages 为 `e451fc8`） |
 | 数据集 | 13,059 趟 / 3,320 站 / 446 城；`generated 2026-12-16T09:49:48Z`；`baseDate 2026-12-19`；开行窗口 `12-15 ~ 12-19` |
-| 版本串 | `?v=202612141345`（`index.html` 里四处） |
+| 版本串 | `?v=202612162330`（`index.html` 里四处） |
 | 自动更新 | `.github/workflows/refresh.yml`，每天北京 06:00 / 18:00 / 23:30 三档 |
 | 维护范围 | 本项目是唯一维护目标；`et4f/night-train`（夜宿火车）已冻结，只保留静态站点与老链接，不要再往那边加功能 |
 
@@ -47,6 +47,9 @@ index.html
 | `data/app.json` | 前端数据（发布用 `data/app.json.gz` 由 `build-gz.mjs` 现场生成，见 §7.1） |
 | `data/transfer-rules.json` | **换乘时间规则**（枢纽名单、同城手工值、同城距离模型参数） |
 | `data/station-geo.json` | 站级经纬度（TrainVis 来源），同城距离模型用 |
+| `data/geo-audit.json` | 坐标审计结果（缺坐标/存疑站、超 500km 对、模型封顶数） |
+| `scripts/geo-check.mjs` | 重算异站换乘表 `xfer.diff` + 坐标审计 |
+| `scripts/test-transfers.cjs` | 换乘搜索与规则断言（改 search.js/规则后必跑） |
 | `data/history/daily/*.json` | 每天抓到的开行清单，开行星期 `m` 的唯一来源 |
 | `scripts/crawl/01→02→03` | 抓索引 → 抓时刻表 → 合成数据集 |
 | `scripts/crawl/probe-and-refresh.sh` | 本地探活：12306 恢复后自动跑管线并推送（应急用） |
@@ -89,11 +92,12 @@ index.html
 7. 站/城字典只保留时刻表里用到的站；城市按站名长度排序（短名优先）。
 8. **生成换乘表 `xfer`**（见 §4）。
 9. 输出 `meta / stations / cities / xfer / geo / trains` 到 `data/app.json`。
+10. `scripts/geo-check.mjs`（在 03 之后单独跑）：用 `data/station-geo.json` + `data/transfer-rules.json` 重算 `xfer.diff`，写入 `manual/flags/suspectPairs/suspectGap/modelCap`，并落盘 `data/geo-audit.json`（坐标审计）。**03 生成的旧版 `same/diff` 会被它整体覆盖**，改规则或补坐标后必须重跑 `node scripts/geo-check.mjs` 再 `build-gz`。
 
 ### 3.4 发布链路
 
 `.github/workflows/refresh.yml`：
-`01 → 02 → 03 → 校验数据 → build-standalone → build-gz → 组装 .pub → force push gh-pages → 提交 main 快照（data/app.json、data/history、dist/车次罗盘.zip）`。
+`01 → 02 → 03 → geo-check（换乘规则/坐标审计）→ 校验数据 → build-standalone → build-gz → 组装 .pub → force push gh-pages → 提交 main 快照（data/app.json、data/history、data/geo-audit.json、dist/车次罗盘.zip）`。
 
 校验门（脚本内 `node -e`）：车次 < 8000 拒绝、`geo` < 200 拒绝、`m` 非法拒绝、无经停拒绝、缺车次号拒绝。
 
@@ -280,12 +284,14 @@ gh workflow run refresh.yml -R et4f/train-compass
 13. **Worker / 离线版**：`worker-deep.js` 必须被复制进 `.pub` 和 gh-pages（workflow 已包含）。离线 `dist/车次罗盘.html` 的数据是打包时快照，不会跟着线上更新；它靠 `body.offline` 跳过天气请求，别删那段判断。
 14. **单文件版的打包依赖脚本结构**：`build-standalone.mjs` 用正则匹配 `<script src="...?v=...">` 和 `<link ...>`，改了标签结构要同步改它；样式表/脚本顺序不能乱（`search.js` 必须在 `app.js` 前）。
 15. **终端编码**：Windows 控制台里中文日志可能显示乱码（脚本与数据文件本身是 UTF-8）；别把控制台乱码当成文件损坏。`.bat` 文件是 GBK 编码，改它要用 GBK 写。
-16. **回归脚本退出/后台**：`regress.mjs` 会起无头浏览器（Edge），跑完可能不自动退出；用后台任务并在看到输出后结束进程。服务端口用 `PORT=` 指定，避免和残留服务冲突。
-17. **看数据是否真的发布成功**：不要只看 `git status` 或 API 返回。逐层核对：本地 `data/app.json` → `.pub/data/app.json.gz` → remote `gh-pages` blob sha → 线上 curl 解压后的字段与条数。
+16. **换乘余量展示有三态**（`app.js` renderTrip）：正常站对显示「余 N 分」；缺坐标或坐标存疑的站对显示「余量需核实」并在卡片顶部挂「换站时间待核实」，不显示数字；距离模型结果触到 120 分上限时显示「估算余 N 分」+「120 分封顶，实际可能更久」。`xfer.modelCap` 字段（=120）就是上限值，改模型上限要同步 `transfer-rules.json` 与 `geo-check.mjs` 的 `cm.cap`。
+17. **回归脚本退出/后台**：`regress.mjs` 会起无头浏览器（Edge），跑完可能不自动退出；用后台任务并在看到输出后结束进程。服务端口用 `PORT=` 指定，避免和残留服务冲突。
+18. **看数据是否真的发布成功**：不要只看 `git status` 或 API 返回。逐层核对：本地 `data/app.json` → `.pub/data/app.json.gz` → remote `gh-pages` blob sha → 线上 curl 解压后的字段与条数。
 
 ## 8. 已知问题 / 待办
 
-- 828 个站缺坐标（同城换站退回 60 分钟，偏保守/偏松视组合而定）。
+- 828 个站缺坐标（同城换站退回 60 分钟，偏保守/偏松视组合而定）；这些站对页面标「余量需核实」。
+- 同城距离模型 11,496 对中 7,837 对触到 120 分上限，页面按「估算余 N 分 + 120 分封顶」显示。
 - 换乘 2/3 次是标签式剪枝搜索，不保证全局最优；界面已与「换 1 次全枚举」分开标注。
 - 便民换乘站名单（177 个）靠人工维护，不是 12306 官方标识。
 - 票价是按里程与车种费的估算（误差约 ±30%），不是 12306 实价；不看余票、不是实时。

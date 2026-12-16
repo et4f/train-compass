@@ -18,7 +18,8 @@ const state = {
   hub: '',
   trSel: new Set(['0', '1']),
   buf: 'normal', // 换乘缓冲：cautious / normal / rush
-  sort: 'dep',
+  sort: 'smart',
+  policy: 'all',
 };
 
 let DATA = null;
@@ -69,41 +70,44 @@ function buildCityIndex(trains) {
 // 所以城市查询与站名查询走同一条路。
 function buildPlaces() {
   PLACE = new Map();
-  for (const [city, codes] of Object.entries(CITY)) {
-    PLACE.set(city, { codes: new Set(codes), city, kind: 'city', name: city });
+  for (const [city,codes] of Object.entries(CITY)) {
+    PLACE.set(city,{codes:new Set(codes), city, kind:'city', name:city});
   }
-  for (const [code, info] of Object.entries(ST)) {
-    const name = info && info[0];
-    if (!name || PLACE.has(name)) continue; // 与城市同名的站（如「上海」站）以城市为准
-    PLACE.set(name, { codes: new Set([code]), city: info[1] || name, kind: 'station', name });
+  for (const [code,[name,city]] of Object.entries(ST)) {
+    if (!name) continue;
+    const exact = {codes:new Set([code]), city:city||name, kind:'station', name:name+'站'};
+    PLACE.set(name+'站',exact);
+    if (!PLACE.has(name)) PLACE.set(name,exact);
   }
 }
 
 function resolvePlace(text) {
-  const raw = String(text || '').trim().replace(/[\s\u3000]+/g, '');
+  const raw=String(text||'').replace(/[\s\u3000]+/g,'');
   if (!raw) return null;
-  if (PLACE.has(raw)) return PLACE.get(raw);
-  const alt = raw.replace(/(市|站)$/, '');
-  if (alt && PLACE.has(alt)) return PLACE.get(alt);
-  // 允许打一半：取唯一的前缀匹配，多个等长候选就当作有歧义，不猜
-  const cands = [];
-  for (const k of PLACE.keys()) if (k.startsWith(alt)) cands.push(k);
-  if (!cands.length) return null;
-  cands.sort((a, b) => a.length - b.length);
-  if (cands.length > 1 && cands[0].length === cands[1].length) return null;
-  return PLACE.get(cands[0]);
+  if (raw.endsWith('站')) return PLACE.get(raw) || null;
+  // “南平市”可查全市，“南平市站”仍是原始站名加站字。
+  if (raw.endsWith('市') && PLACE.get(raw.slice(0,-1))?.kind==='city') return PLACE.get(raw.slice(0,-1));
+  return PLACE.get(raw) || null;
+}
+
+function scopeHint(id,input,p) {
+  const hint=document.getElementById(id);
+  if (!hint) return;
+  hint.textContent = !input ? '' : !p ? '请从候选中选择完整名称'
+    : p.kind==='city' ? p.city+'全市 · '+p.codes.size+' 站' : '仅 '+p.name;
+  hint.dataset.kind=p?.kind || '';
 }
 
 /* ---------- 换乘（只中转一次） ---------- */
 // 换乘缓冲：站级基础值之外，按「敢不敢追」再加减几分钟
 const XFER_BUF = { cautious: 15, normal: 0, rush: -5 };
 const XFER_NAME = { cautious: '保守', normal: '标准', rush: '赶时间' };
-const MAX_WAIT = 360;  // 等车超过 6 小时就不列了
+const MAX_WAIT = window.RS.MAX_WAIT;  // 等车超过 6 小时就不列了
 
 /** 站级换乘表 + 当前缓冲档位；表来自 data/app.json 的 xfer */
 function xferOpt() {
   const x = (DATA && DATA.xfer) || { baseSame: 12, baseDiff: 60, same: {}, diff: {} };
-  return { ...x, buf: XFER_BUF[state.buf] || 0 };
+  return { ...x, policy:state.policy, buf: XFER_BUF[state.buf] || 0 };
 }
 /** 从 A 站到 B 站（同站则 A===B）至少留的分钟数 */
 function minGapAt(arrCode, depCode) {
@@ -111,112 +115,87 @@ function minGapAt(arrCode, depCode) {
   return f ? f(xferOpt(), arrCode, depCode, 12, 60) : arrCode === depCode ? 12 : 60;
 }
 
+// 先按真实上车站、出行日和发车窗筛选，再做任何去重。
+function* departures(place) {
+  for (const packed of CIX[place.city] || []) {
+    const ti = packed >> 8, si = packed & 255;
+    const t = DATA.trains[ti], [code,,d] = t.s[si];
+    if (d == null || !place.codes.has(code) || !state.types.has(t.t)) continue;
+    const dep = lm(d);
+    if (!inRange(dep, ...state.dep) || !window.RS.runsOn(t, si, dep, state.day)) continue;
+    yield {ti, si, t, dep, offset: dep - d};
+  }
+}
+
+function findDirect(fromPlace, toPlace) {
+  const out = [], seen = new Set();
+  for (const {ti, si:i, t, dep, offset} of departures(fromPlace)) {
+    if (seen.has(ti)) continue;
+    for (let j=i+1; j<t.s.length; j++) {
+      const [code, a] = t.s[j];
+      if (!toPlace.codes.has(code) || a == null || !inRange(lm(a), ...state.arr)) continue;
+      const arr = a + offset;
+      if (arr <= dep) continue;
+      out.push({t, i, j, dep, arr, dur:arr-dep});
+      seen.add(ti);
+      break;
+    }
+  }
+  return out;
+}
+
 function findTransfers(fromPlace, toPlace) {
-  const N = DATA.trains.length;
-  const fromCity = fromPlace.city;
-  const toCity = toPlace.city;
-  const toSet = toPlace.codes;
-  const fromSet = fromPlace.codes;
-  if (!toSet.size || !fromSet.size) return { list: [], hubs: [], byCity: new Map() };
-
-  // 每趟车到终点城的下标与时刻（-1 表示不到），用定长数组比 Map 快一个量级
-  const toJ = new Int32Array(N).fill(-1);
-  const toA = new Int32Array(N);
-  for (let ti = 0; ti < N; ti++) {
-    const s = DATA.trains[ti].s;
-    for (let j = 0; j < s.length; j++) {
-      if (s[j][1] != null && toSet.has(s[j][0])) { toJ[ti] = j; toA[ti] = s[j][1]; break; }
+  const next = new Map(), best = new Map();
+  const xfer = xferOpt();
+  const {gapFor, runsOn, canTransfer, costOfHop} = window.RS;
+  const allow=code=>canTransfer(code,fromPlace.codes,toPlace.codes);
+  // 反向建第二程索引。目标城市内可能有多个符合到达窗的停站。
+  for (const packed of CIX[toPlace.city] || []) {
+    const ti = packed >> 8, j = packed & 255;
+    const t = DATA.trains[ti], [toCode, a] = t.s[j];
+    if (!state.types.has(t.t) || !toPlace.codes.has(toCode) || a == null || !inRange(lm(a), ...state.arr)) continue;
+    for (let k=0; k<j; k++) {
+      const [code,,d] = t.s[k], city = ST[code]?.[1];
+      if (d == null || a <= d || !city || !allow(code)) continue;
+      if (!next.has(city)) next.set(city, []);
+      next.get(city).push({ti, k, j, code, toCode, clock:lm(d), dur:a-d});
     }
   }
+  for (const events of next.values()) events.sort((a,b)=>a.clock-b.clock);
 
-  // 第一程：从起点城上车，坐到中间某城
-  const legs = [];
-  for (const packed of CIX[fromCity] || []) {
-    const ti = packed >> 8;
-    const si = packed & 255;
-    const t = DATA.trains[ti];
-    if (!state.types.has(t.t)) continue;
-    if (!dayOk(t, t.s[si][2])) continue;
-    const s = t.s;
-    const dep = s[si][2];
-    if (dep == null) continue;
-    if (!inRange(lm(dep), state.dep[0], state.dep[1])) continue;
-    // 这趟车自己就到终点城，那是直达，不该出现在换乘里
-    let reachesTo = false;
-    for (let k = si + 1; k < s.length; k++) {
-      if (toSet.has(s[k][0]) && s[k][1] != null) { reachesTo = true; break; }
-    }
-    if (reachesTo) continue;
-    for (let k = si + 1; k < s.length; k++) {
-      const st = s[k];
-      if (st[1] == null) continue;
-      const info = ST[st[0]];
-      if (!info) continue;
-      const city = info[1];
-      if (city === fromCity || city === toCity) continue;
-      legs.push({ ti, si, k, city, arrCode: st[0], arr: st[1], dep1: dep });
-    }
-  }
-
-  // 每趟车最早在哪个下标经过起点城
-  const firstFrom = new Int32Array(N).fill(-2);
-  const firstFromIdx = (t2) => {
-    const ti = t2.__i;
-    if (firstFrom[ti] !== -2) return firstFrom[ti];
-    let v = -1;
-    for (let z = 0; z < t2.s.length; z++) if (fromSet.has(t2.s[z][0])) { v = z; break; }
-    firstFrom[ti] = v;
-    return v;
-  };
-
-  // 每个中转城市里「真正能到终点」的车，只筛一次，别在双层循环里反复判断
-  const cityToB = new Map();
-  const passersOf = (city) => {
-    let arr = cityToB.get(city);
-    if (arr) return arr;
-    const src = CIX[city] || [];
-    arr = [];
-    for (const p of src) if (toJ[p >> 8] >= 0) arr.push(p);
-    cityToB.set(city, arr);
-    return arr;
-  };
-
-  // 同一组换乘车次只留最快的一种接法；同时记下经由城市
-  const best = new Map();
-  for (const lg of legs) {
-    const arrClock = lm(lg.arr);
-    const t1 = DATA.trains[lg.ti];
-    for (const packed of passersOf(lg.city)) {
-      const ti2 = packed >> 8;
-      if (ti2 === lg.ti) continue;
-      const tj = toJ[ti2];
-      if (tj < 0) continue;
-      const k2 = packed & 255;
-      if (k2 >= tj) continue;
-      const t2 = DATA.trains[ti2];
-      if (!state.types.has(t2.t)) continue;
-      if (!dayOk(t2, t2.s[k2][2])) continue;
-      const dep2 = t2.s[k2][2];
-      if (dep2 == null) continue;
-      // 第二程自己就经过起点城，那第一程是同一条线的前半段，换乘纯属绕路
-      const ff = firstFromIdx(t2);
-      if (ff >= 0 && ff < k2) {
-        // 只有当这趟车从出发城市的发车时刻本来就在时间窗内时，才算绕路
-        if (inRange(lm(t2.s[ff][2]), state.dep[0], state.dep[1])) continue;
+  for (const {ti, si, t:t1, dep:dep1, offset} of departures(fromPlace)) {
+    for (let k=si+1; k<t1.s.length; k++) {
+      const [arrCode,a] = t1.s[k];
+      if (a == null || a+offset<=dep1) continue;
+      // 可在抵达目的地之前换快车，抵达后不再绕路。
+      if (toPlace.codes.has(arrCode)) break;
+      if (!allow(arrCode)) continue;
+      const city = ST[arrCode]?.[1], events = next.get(city);
+      if (!events) continue;
+      const arr = a + offset, clock = lm(arr);
+      const lg = {ti, si, k, city, arrCode, arr, dep1};
+      let lo=0, hi=events.length;
+      while (lo<hi) {
+        const mid=(lo+hi)>>1;
+        if (events[mid].clock<clock) lo=mid+1; else hi=mid;
       }
-      let wait = lm(dep2) - arrClock;
-      if (wait < 0) wait += 1440;
-      const minGap = minGapAt(lg.arrCode, t2.s[k2][0]);
-      if (wait < minGap || wait > MAX_WAIT) continue;
-      if (!inRange(lm(toA[ti2]), state.arr[0], state.arr[1])) continue;
-      const total = lg.arr - lg.dep1 + wait + (toA[ti2] - dep2);
-      const key = t1.c + '|' + t2.c;
-      const prev = best.get(key);
-      if (!prev || total < prev.total) {
-        best.set(key, {
-          t1, lg, t2, k2, j: tj, wait, total,
-          city: lg.city, toCode: t2.s[tj][0], arr2: toA[ti2],
-        });
+      // 按钟面环形扫描，过零点后仍按旅客的绝对分钟计算开行日。
+      for (let i=lo; i<lo+events.length; i++) {
+        const e = events[i % events.length];
+        const wait = e.clock - clock + (i >= events.length ? 1440 : 0);
+        if (wait > MAX_WAIT) break;
+        if (e.ti === ti) continue;
+        const need = gapFor(xfer,arrCode,e.code,12,60);
+        if (wait < need) continue;
+        const t2 = DATA.trains[e.ti], dep2 = arr + wait;
+        if (!runsOn(t2,e.k,dep2,state.day)) continue;
+        const total = dep2 + e.dur - dep1, key = ti * DATA.trains.length + e.ti;
+        const old = best.get(key);
+        const cross = arrCode!==e.code, slack = wait-need;
+        if (old && (old.total<total || (old.total===total &&
+          (old.cross<cross || (old.cross===cross && old.slack>=slack))))) continue;
+        const cost = total + costOfHop(xfer,arrCode,e.code,arr,dep2,slack);
+        best.set(key,{t1,lg,t2,k2:e.k,j:e.j,wait,total,city,toCode:e.toCode,cross,slack,cost});
       }
     }
   }
@@ -229,24 +208,28 @@ function findTransfers(fromPlace, toPlace) {
     if (!arr) byCity.set(p.city, (arr = []));
     arr.push(p);
   }
-  for (const arr of byCity.values()) arr.sort((x, y) => x.total - y.total);
+  for (const arr of byCity.values()) arr.sort((x, y) => x.total-y.total || x.cross-y.cross || y.slack-x.slack);
   const hubs = [...byCity.entries()].sort((x, y) => x[1][0].total - y[1][0].total);
 
-  const picked = [];
-  for (const [, arr] of hubs) {
-    picked.push(arr[0]);
-    if (picked.length >= 10) break;
+  // 先保留全局最快和综合推荐靠前的接法，再补足中转城市的多样性。
+  const selected = new Set();
+  if (hubs.length) selected.add(hubs[0][1][0]);
+  const ranked = all.slice().sort((x,y)=>x.cost-y.cost || x.total-y.total);
+  for (const p of ranked.slice(0,5)) selected.add(p);
+  for (const [,arr] of hubs) {
+    if (selected.size>=14) break;
+    selected.add(arr[0]);
   }
-  for (const [, arr] of hubs) {
-    if (arr[1] && picked.length < 14) picked.push(arr[1]);
-    if (picked.length >= 14) break;
+  for (const p of ranked) {
+    if (selected.size>=14) break;
+    selected.add(p);
   }
-  picked.sort((x, y) => x.total - y.total);
+  const picked=[...selected].sort((a,b)=>a.total-b.total);
 
   return {
     list: picked,
-    // 全枚举的方案总数（同一组车次只算一种接法）。
-    // 列表只展示最快的若干条，这个总数放在说明行里，说明还有多少可选。
+    // 每组车次只算已通过过滤的最快接法。
+    // 首页按用时和中转地精选，全部组合可按中转城市展开。
     total: best.size,
     hubs: hubs.map(([city, arr]) => ({ city, n: arr.length, best: arr[0].total })),
     byCity,
@@ -289,7 +272,7 @@ async function boot() {
   DATA = d;
   ST = d.stations;
   CITY = d.cities;
-  d.trains.forEach((t, i) => (t.__i = i));
+
   CIX = buildCityIndex(d.trains);
   buildPlaces();
 
@@ -317,14 +300,17 @@ async function boot() {
   $('#cityCount').textContent = Object.keys(d.cities).length;
 
   const dl = $('#cityList');
-  const cityNames = new Set(Object.keys(d.cities));
-  const names = [...cityNames];
-  for (const code of Object.keys(d.stations)) {
-    const n = d.stations[code] && d.stations[code][0];
-    if (n && !cityNames.has(n)) names.push(n);
+  const names=[...new Set([...PLACE.values()].map(p=>p.name))];
+  names.sort((a,b)=>a.localeCompare(b,'zh'));
+  const opts=document.createDocumentFragment();
+  for (const name of names) {
+    const p=PLACE.get(name);
+    const opt=document.createElement('option');
+    opt.value=name;
+    opt.label=p.kind==='city' ? '全市 · '+p.codes.size+' 站' : p.city+' · 单站';
+    opts.appendChild(opt);
   }
-  names.sort((a, b) => a.localeCompare(b, 'zh'));
-  dl.innerHTML = names.map((c) => `<option value="${c}"></option>`).join('');
+  dl.replaceChildren(opts);
 
   enhanceA11y();
   watchA11y();
@@ -459,7 +445,7 @@ function setTab(name) {
     u.searchParams.set('tab', tab);
     history.replaceState(null, '', u);
   } catch (e) { /* file:// 忽略 */ }
-  if (tab === 'pair') search();
+  if (tab === 'pair' && state.from && state.to) search();
   jumpTop();
 }
 
@@ -480,7 +466,7 @@ function bindTabs() {
     setTab(next.dataset.tab);
     next.focus();
   });
-  setTab(new URLSearchParams(location.search).get('tab'));
+  setTab(new URLSearchParams(location.search).get('tab') || 'pair');
 }
 
 /* ---------- 事件 ---------- */
@@ -510,7 +496,7 @@ function enhanceA11y() {
 
 function bindEvents() {
   const sync = () => {
-  state.from = $('#fromCity').value.trim();
+    state.from = $('#fromCity').value.trim();
     state.to = $('#toCity').value.trim();
     state.dep = [t2m($('#depFrom').value) ?? 0, t2m($('#depTo').value) ?? 1439];
     state.arr = [t2m($('#arrFrom').value) ?? 0, t2m($('#arrTo').value) ?? 1439];
@@ -519,9 +505,51 @@ function bindEvents() {
   };
 
   ['#fromCity', '#toCity'].forEach((s) => $(s).addEventListener('input', debounce(sync, 220)));
-  ['#depFrom', '#depTo', '#arrFrom', '#arrTo', '#sort'].forEach((s) =>
+  ['#depFrom', '#depTo', '#arrFrom', '#arrTo'].forEach((s) =>
     $(s).addEventListener('change', sync)
   );
+
+  $('#sort').addEventListener('change', () => {
+    state.sort = $('#sort').value;
+    state._cap=60;
+    if (state._items) paintItems();
+    writeURL();
+  });
+
+  $('#xPolicy').addEventListener('change', () => {
+    state.policy=$('#xPolicy').value;
+    sync();
+  });
+
+  $('#examples').addEventListener('click', e => {
+    const route = e.target.closest('[data-route]')?.dataset.route;
+    if (!route) return;
+    const [from,to,tr] = route.split(',');
+    $('#fromCity').value = from;
+    $('#toCity').value = to;
+    $('#depFrom').value = $('#arrFrom').value = '00:00';
+    $('#depTo').value = $('#arrTo').value = '23:59';
+    $('#sort').value = 'smart';
+    state.policy=$('#xPolicy').value='all';
+    state.buf='normal';
+    document.querySelectorAll('#xgChips .chip').forEach(c=>setChip(c,c.dataset.xg==='normal'));
+    if (route==='杭州东,上海站,1') {
+      $('#depFrom').value=$('#depTo').value='06:08';
+      $('#arrFrom').value=$('#arrTo').value='07:37';
+    }
+    if (route==='长沙站,张家界西,1') {
+      $('#depFrom').value=$('#depTo').value='16:09';
+      $('#arrFrom').value=$('#arrTo').value='20:04';
+    }
+    state.hub = '';
+    state.day = 0;
+    state.trSel = new Set(tr.split('+'));
+    document.querySelectorAll('#dayChips .chip').forEach(c=>setChip(c,c.dataset.d==='0'));
+    document.querySelectorAll('#typeChips .chip').forEach(c=>{ state.types.add(c.dataset.t); setChip(c,true); });
+    syncTrChips();
+    sync();
+    $('#sumN').scrollIntoView({block:'center'});
+  });
 
   $('#swapBtn').addEventListener('click', () => {
     const a = $('#fromCity').value;
@@ -532,6 +560,7 @@ function bindEvents() {
 
   // 换乘城市 chip 是随结果重绘的，用事件委托
   $('#list').addEventListener('click', (e) => {
+    if (e.target.closest('[data-more]')) { state._cap += 60; paintItems(); return; }
     const b = e.target.closest('#hubChips .chip');
     if (!b) return;
     state.hub = b.dataset.hub || '';
@@ -598,84 +627,68 @@ function applyTheme() {
 
 /* ---------- 查询 ---------- */
 function search() {
+  // 即使新查询不再要求深搜，也要使旧 Worker 回调失效。
+  ++deepSeq;
+  deepPending = false;
+  workerPending.clear();
+  state._items = null;
+  state._cap = 60;
+  state._paint = null;
   const list = $('#list');
   const PA = resolvePlace(state.from);
   const PB = resolvePlace(state.to);
   const A = PA ? PA.codes : new Set();
   const B = PB ? PB.codes : new Set();
 
+  scopeHint('fromHint',state.from,PA);
+  scopeHint('toHint',state.to,PB);
+  $('#sumTip').textContent='';
+  if (!PA || !PB || (A.size===B.size && [...A].every(c=>B.has(c)))) {
+    state.hub='';
+    writeURL();
+  }
   if (!state.from || !state.to) {
     $('#sumN').textContent = 0;
     $('#sumT').textContent = '请输入始发地和目的地';
     $('#sumTip').textContent = '';
     list.innerHTML = `<div class="empty"><span class="big">🧭</span>
-      填上<b>始发地</b>和<b>目的地</b>，就能看到两地之间所有直达车次。<br />
-      比如「北京 → 上海」「成都 → 昆明」。</div>`;
+      填写始发地和目的地，或点上面的示例试查。<br />
+      输入「上海」搜全市，输入「上海站」只搜本站。</div>`;
     return;
   }
   if (PA && PB && PA.codes.size === PB.codes.size && [...PA.codes].every((c) => PB.codes.has(c))) {
     $('#sumN').textContent = 0;
     $('#sumT').textContent = '始发地与目的地相同';
     $('#sumTip').textContent = '';
-    list.innerHTML = `<div class="empty"><span class="big">🤔</span>两个城市一样，换个目的地试试。</div>`;
+    list.innerHTML = `<div class="empty"><span class="big">🤔</span>出发和到达的范围相同，请选择不同的车站或城市。</div>`;
     return;
   }
   if (!A.size || !B.size) {
     $('#sumN').textContent = 0;
     $('#sumT').textContent = '没找到这个地名';
     list.innerHTML = `<div class="empty"><span class="big">📍</span>
-      「${!A.size ? state.from : state.to}」不在收录范围内，<br />
+      没有匹配到完整的城市或车站名称。<br />
       城市名和车站名都能查，比如「苏州」「上海虹桥」「金山卫」。</div>`;
     return;
   }
 
-  const out = [];
-  for (const t of DATA.trains) {
-    if (!state.types.has(t.t)) continue;
-    const s = t.s;
-    let i = -1;
-    for (let k = 0; k < s.length; k++) {
-      if (A.has(s[k][0]) && s[k][2] != null) {
-        i = k;
-        break;
-      }
-    }
-    if (i < 0) continue;
-    if (!dayOk(t, s[i][2])) continue;
-    let j = -1;
-    for (let k = i + 1; k < s.length; k++) {
-      if (B.has(s[k][0]) && s[k][1] != null) {
-        j = k;
-        break;
-      }
-    }
-    if (j < 0) continue;
-    const dep = s[i][2];
-    const arr = s[j][1];
-    if (!inRange(dep % 1440, state.dep[0], state.dep[1])) continue;
-    if (!inRange(arr % 1440, state.arr[0], state.arr[1])) continue;
-    const dur = arr - dep;
-    if (dur <= 0) continue;
-    out.push({ t, i, j, dep, arr, dur });
-  }
-
-  out.sort((a, b) =>
-    state.sort === 'dur' ? a.dur - b.dur : state.sort === 'arr' ? a.arr - b.arr : a.dep - b.dep
-  );
-
-  const trRes = findTransfers(PA, PB);
-  const tr = trRes.list;
   const sel = state.trSel;
-  const wantDirect = sel.has('0');
-  const want1 = sel.has('1');
-  const want2 = sel.has('2');
-  const want3 = sel.has('3');
-  const wantDeep = want2 || want3;
+  const wantDirect = sel.has('0'), want1 = sel.has('1');
+  const want2 = sel.has('2'), want3 = sel.has('3'), wantDeep = want2 || want3;
+  const out = wantDirect ? findDirect(PA, PB) : [];
+  const key = JSON.stringify([PA.name,PB.name,state.dep,state.arr,state.day,state.buf,state.policy,[...state.types]]);
+  if (want1 && state._singleKey !== key) {
+    state._single = findTransfers(PA, PB);
+    state._singleKey = key;
+  }
+  const trRes = want1 ? state._single : {list:[], hubs:[], byCity:new Map()};
+  if (!trRes.byCity.has(state.hub)) state.hub = '';
+  const tr = trRes.list;
 
   const base = `${state.from} → ${state.to}`;
   const dayTag = state.day ? ` · 周${'一二三四五六日'[state.day - 1]}` : '';
   // 汇总数字与列表条数保持一致（列表里就是这么多条）。
-  // 换 1 次的全枚举总数放在上面的说明行里，不混进汇总。
+  // 换 1 次的去重组合总数放在上面的说明行里，不混进汇总。
   const counts = { d: wantDirect ? out.length : 0, t1: want1 ? tr.length : 0, t2: 0, t3: 0 };
 
   function paintSum(bestDur, pending, n2, n3) {
@@ -698,9 +711,10 @@ function search() {
   let fastest = Infinity;
   for (const x of out) if (wantDirect && x.dur < fastest) fastest = x.dur;
   for (const x of tr) if (want1 && x.total < fastest) fastest = x.total;
+  if (state.hub) fastest = trRes.byCity.get(state.hub)[0].total;
+  writeURL();
   paintSum(fastest, { t2: want2, t3: want3 });
 
-  const CAP = 60;
   const parts = [];
 
   // 换 1 次的城市筛选（只在勾了「换 1 次」时有意义）
@@ -708,9 +722,9 @@ function search() {
   if (want1 && trRes.hubs.length) {
     const hubs = trRes.hubs;
     hubFilterCity = state.hub && hubs.some((h) => h.city === state.hub) ? state.hub : '';
-    const more = trRes.total > tr.length ? `，下面列最快的 ${tr.length} 种` : '';
+    const more = trRes.total > tr.length ? `，按中转城市精选 ${tr.length} 种` : '';
     parts.push(
-      `<div class="sec">换 1 次可经由 ${hubs.length} 个城市中转 · 共 ${trRes.total} 种组合${more}<span class="sectip">点一下只看该城市</span></div>`
+      `<div class="sec">换 1 次可经由 ${hubs.length} 个城市中转 · 共 ${trRes.total} 种组合${more}<span class="sectip">可按城市筛选</span></div>`
     );
     parts.push(
       `<div class="chips hubs" id="hubChips">` +
@@ -744,8 +758,8 @@ function search() {
   }
   if (!items.length && !wantDeep) {
     list.innerHTML = `<div class="empty"><span class="big">🛤️</span>
-      这两个城市、这段时间窗里，没有你勾选的这几类车次。<br />
-      试试放宽时间窗，或者把「换 2 次」也勾上。</div>`;
+      这两个地点、这段时间窗里，没有你勾选的这几类车次。<br />
+      ${state.policy==='all' ? '试试放宽时间窗，或者把「换 2 次」也勾上。' : '已启用换站限制，可以调整「异站换乘」或放宽时间窗。'}</div>`;
     return;
   }
 
@@ -753,17 +767,7 @@ function search() {
   list.innerHTML = parts.join('');
   deepPending = !!wantDeep;
   paintItems();
-  writeURL();
   if (wantDeep) kickDeep(PA, PB, want2, want3, paintSum);
-}
-
-/** 开行日判断：按上车日（始发日 + 停站累计天数）折算星期 */
-function dayOk(t, boardMin) {
-  if (!state.day || !t.m) return true;
-  if (boardMin == null) return t.m.includes(state.day);
-  const off = Math.floor(boardMin / 1440);
-  const wd = (((state.day - 1 - off) % 7) + 7) % 7 + 1;
-  return t.m.includes(wd);
 }
 
 function paintItems() {
@@ -784,12 +788,15 @@ function paintItems() {
     return false;
   };
   const items = state._items.filter(hubPass);
-  if (state.sort === 'tr') items.sort((a, b) => a.k - b.k || a.dur - b.dur);
+  for (const it of items) it.cost=it.k===0 ? it.dur : it.k===1 ? it.p.cost : it.j.cost;
+  if (state.sort==='smart') items.sort((a,b)=>a.cost-b.cost || a.k-b.k || a.dur-b.dur || a.dep-b.dep);
+  else if (state.sort === 'tr') items.sort((a, b) => a.k - b.k || a.dur - b.dur);
   else if (state.sort === 'dur') items.sort((a, b) => a.dur - b.dur || a.k - b.k);
   else if (state.sort === 'arr') items.sort((a, b) => a.arr - b.arr || a.k - b.k);
   else items.sort((a, b) => a.dep - b.dep || a.k - b.k);
 
   // 选中中转城市时，汇总行改成「仅经 X 中转」，数字用筛选后的条数
+  state._visible = items;
   state._shown = items.length;
   if (hub) {
     const nEl = document.getElementById('sumN');
@@ -801,21 +808,22 @@ function paintItems() {
     }
   }
 
-  const CAP = 60;
+  const CAP = state._cap || 60;
   const head = document.getElementById('listHead');
   if (!head) return;
   head.innerHTML = items.length
     ? items
         .slice(0, CAP)
         .map((it) => renderTrip(it))
-        .join('') + (items.length > CAP ? `<div class="more">还有 ${items.length - CAP} 个没显示，收紧条件再看。</div>` : '')
+        .join('') + (items.length > CAP ? `<button class="chip more" type="button" data-more>继续显示（剩 ${items.length - CAP} 条）</button>` : '')
     : deepPending
       ? `<div class="empty computing"><span class="big">⏳</span>正在算换 2 / 3 次的方案，直达和换 1 次的结果已经出来了。</div>`
-      : `<div class="empty"><span class="big">🛤️</span>这两个城市、这段时间窗里，没有你勾选的这几类车次。</div>`;
+      : `<div class="empty"><span class="big">🛤️</span>这两个地点、这段时间窗里，没有你勾选的这几类车次。</div>`;
 }
 
 function renderTrip(it) {
   const st = (code) => (ST[code] ? ST[code][0] : code);
+  const endName=code=>st(code)+(ST[code]?.[0]===ST[code]?.[1]?'站':'');
   let legs;
   let extra = '';
 
@@ -823,17 +831,17 @@ function renderTrip(it) {
     const o = it.o;
     const s = o.t.s;
     legs = [
-      { train: o.t, boardCode: s[o.i][0], alightCode: s[o.j][0], depAbs: o.dep, arrAbs: o.arr },
+      { train: o.t, si:o.i, k:o.j, boardCode: s[o.i][0], alightCode: s[o.j][0], depAbs: o.dep, arrAbs: o.arr },
     ];
     extra = `经停 ${s.length} 站 · 全程 ${st(s[0][0])} → ${st(s[s.length - 1][0])}`;
   } else if (it.k === 1) {
     const p = it.p;
     const dep = p.lg.dep1;
     const arr = dep + p.total;
-    const arr1 = dep + ((((p.lg.arr - dep) % 1440) + 1440) % 1440);
+    const arr1 = p.lg.arr;
     legs = [
-      { train: p.t1, boardCode: p.t1.s[p.lg.si][0], alightCode: p.t1.s[p.lg.k][0], depAbs: dep, arrAbs: arr1 },
-      { train: p.t2, boardCode: p.t2.s[p.k2][0], alightCode: p.toCode, depAbs: arr1 + p.wait, arrAbs: arr },
+      { train: p.t1, si:p.lg.si, k:p.lg.k, boardCode: p.t1.s[p.lg.si][0], alightCode: p.t1.s[p.lg.k][0], depAbs: dep, arrAbs: arr1 },
+      { train: p.t2, si:p.k2, k:p.j, boardCode: p.t2.s[p.k2][0], alightCode: p.toCode, depAbs: arr1 + p.wait, arrAbs: arr },
     ];
   } else {
     legs = it.j.legs;
@@ -853,8 +861,13 @@ function renderTrip(it) {
     if (w > maxWait) maxWait = w;
     const cross = g.alightCode !== legs[i + 1].boardCode;
     const need = minGapAt(g.alightCode, legs[i + 1].boardCode);
+    const src=window.RS.sourceFor(DATA.xfer,g.alightCode,legs[i+1].boardCode);
+    const capped = src === 'model' && !!(DATA.xfer && DATA.xfer.modelCap && need >= DATA.xfer.modelCap);
     hops.push({
-      name: st(g.alightCode) + (cross ? ' ⇢ ' + st(legs[i + 1].boardCode) : ''),
+      src,
+      capped,
+      name: (cross ? '换站 · ' : '') + st(g.alightCode) + (cross ? ' ⇢ ' + st(legs[i + 1].boardCode) : ''),
+      time: hm(g.arrAbs) + ' → ' + hm(legs[i+1].depAbs) + (Math.floor(legs[i+1].depAbs/1440)>Math.floor(g.arrAbs/1440) ? ' 次日' : ''),
       wait: w,
       need,
       slack: w - need,
@@ -871,7 +884,7 @@ function renderTrip(it) {
   const cars = legs.map((g) => g.train.c).join(' + ');
   const foot = cities.length ? `经 ${cities.join(' · ')}` : extra;
   // 每一段「箭头上是方向，箭头下车次号」，换乘站作为胶囊夹在两段之间
-  let flow = `<b>${hm(dep % 1440)}</b><span class="sn">${st(legs[0].boardCode)}</span>`;
+  let flow = `<span class="endpoint"><b>${hm(dep % 1440)}</b><span class="sn">${endName(legs[0].boardCode)}</span></span>`;
   legs.forEach((g, i) => {
     flow += `<span class="leg" title="${g.train.c}"><i>→</i><em data-train="${g.train.c}">${g.train.c}</em></span>`;
     if (i < hops.length) {
@@ -881,15 +894,33 @@ function renderTrip(it) {
         h.slack >= 0
           ? `<i class="slack${h.slack <= 5 ? ' tight' : ''}">${h.slack ? '余 ' + h.slack + ' 分' : '刚好'}</i>`
           : '';
-      flow += `<span class="hop">${h.name}<em>等 ${durText(h.wait)}</em>${slack}</span>`;
+      const source={manual:'站对设定',model:'距离估算',missing:'缺坐标 · 请核实交通',suspect:'坐标存疑 · 请核实交通'}[h.src];
+      const warn = ['missing','suspect'].includes(h.src);
+      // 缺坐标/坐标存疑的预留时间是固定假设，余量数字没有意义：只标「余量需核实」
+      const margin = warn ? '<i class="slack tight">余量需核实</i>'
+        : h.capped ? '<i class="slack'+(h.slack<=5?' tight':'')+'">估算余 '+h.slack+' 分</i>' : slack;
+      const detail = source ? '<small class="gap-info'+(warn?' warn':'')+'">'+source+(h.capped?' · 120 分封顶，实际可能更久':'')+'</small>' : '';
+      flow += `<span class="hop"><span class="stop-pair">${h.name}</span><em class="connection">${h.time}</em><em>等 ${durText(h.wait)} · 预留 ${h.need} 分</em>${margin}${detail}</span>`;
     }
   });
-  flow += `<b>${hm(arr % 1440)}${arrDay ? `<small>+${arrDay}</small>` : ''}</b><span class="sn">${st(legs[legs.length - 1].alightCode)}</span>`;
+  flow += `<span class="endpoint"><b>${hm(arr % 1440)}${arrDay ? `<small>+${arrDay}</small>` : ''}</b><span class="sn">${endName(legs[legs.length - 1].alightCode)}</span></span>`;
 
-  return `<article class="trip2 lv${it.k}">
+  const isTop=state.sort==='smart' && !deepPending && state._visible?.[0]===it;
+  const uncertain=hops.some(h=>h.src==='suspect'||h.src==='missing');
+  const known=hops.filter(h=>!['missing','suspect'].includes(h.src));
+  const cappedSome=known.some(h=>h.capped);
+  const reason=it.k===0 ? '直达，无需换车' :
+    (hops.every(h=>h.src==='same')?'全程同站换乘':'含异站换乘')
+    + (known.length ? ' · 最小'+(cappedSome?'估算':'')+'余量 '+Math.min(...known.map(h=>h.slack))+' 分' : '');
+  const tight=known.some(h=>h.slack<=5);
+  const banner=uncertain ? '<div class="rank-note uncertain">换站时间待核实 · 请先确认两站间交通</div>'
+    : isTop && tight ? '<div class="rank-note uncertain">接续偏紧 · '+reason+'</div>'
+    : isTop ? '<div class="rank-note"><strong>综合优先</strong>'+reason+'</div>':'';
+
+  return `<article class="trip2 lv${it.k}${isTop&&!uncertain&&!tight?' first-choice':''}">
     <div class="badge">${label}</div>
     <div class="body">
-      <div class="times">${flow}</div>
+      ${banner}<div class="times">${flow}</div>
       ${it.k === 0 && it.o.t.m && it.o.t.m.length < 7 ? `<div class="chain"><span class="daytag">${dayLabel(it.o.t.m)}</span></div>` : ''}
     </div>
     <div class="right">
@@ -909,13 +940,12 @@ function multiTransfer(PA, PB) {
   if (!DATA._router) {
     DATA._router = window.RS.createRouter(DATA, ST, CIX);
   }
+  const returnRounds=[...state.trSel].filter(v=>v==='2'||v==='3').map(v=>Number(v)+1);
   const r = DATA._router.search(PA.codes, PB.codes, {
     depWin: state.dep, arrWin: state.arr, types: state.types.size ? state.types : null,
-    day: state.day, xfer: xferOpt(),
+    day: state.day, xfer: xferOpt(), returnRounds, rounds: state.trSel.has('3') ? 4 : 3,
   });
-  const maxLegs = state.trSel.has('3') ? 4 : 3;
-  const list = r.journeys.filter((j) => j.legs.length >= 2 && j.legs.length <= maxLegs);
-  return { list, ladder: r.ladder };
+  return {list:r.journeys};
 }
 
 let deepSeq = 0;
@@ -924,20 +954,33 @@ let deepWorker = null;
 let workerReq = 0;
 const workerPending = new Map();
 
-/** 取（并初始化）后台计算 Worker；file:// 下不可用，返回 null */
+/** 初始化网页版或离线版 Worker，若不可用则回退到页面计算 */
 const DEEP_WORKER_ENABLED = true; // 深度计算放 Worker，主线程不冻结
 function getDeepWorker() {
   if (!DEEP_WORKER_ENABLED) return null;
-  if (location.protocol === 'file:') return null;
+  if (location.protocol === 'file:' && !window.__ROUTER_WORKER__) return null;
   if (deepWorker) return deepWorker;
   try {
-    deepWorker = new Worker('worker-deep.js');
-    const payload = {};
-    for (const k of Object.keys(DATA)) if (k !== '_router') payload[k] = DATA[k];
-    deepWorker.postMessage({ type: 'init', data: payload, st: ST, cix: CIX });
+    if (window.__ROUTER_WORKER__) {
+      const url = URL.createObjectURL(new Blob([window.__ROUTER_WORKER__], {type:'text/javascript'}));
+      try { deepWorker = new Worker(url); } finally { URL.revokeObjectURL(url); }
+    } else {
+      deepWorker = new Worker('worker-deep.js?v=20261216trial2');
+    }
+    const instance=deepWorker;
+    const failed = (reason) => {
+      if (instance!==deepWorker) return;
+      window.__deepErr=String(reason);
+      instance.terminate();
+      deepWorker=null;
+      const callbacks=[...workerPending.values()];
+      workerPending.clear();
+      for (const cb of callbacks) cb(null);
+    };
     deepWorker.onmessage = (e) => {
       const m = e.data || {};
-      if (m.type === 'init-error') { window.__deepErr = m.message; return; }
+      if (instance!==deepWorker) return;
+      if (m.type==='init-error') return failed(m.message);
       if (m.type !== 'result' && m.type !== 'error') return;
       if (m.type === 'error') window.__deepErr = m.message;
       const cb = workerPending.get(m.id);
@@ -945,12 +988,11 @@ function getDeepWorker() {
       workerPending.delete(m.id);
       cb(m.type === 'result' ? { journeys: m.journeys, ladder: m.ladder } : null);
     };
-    deepWorker.onerror = () => {
-      for (const cb of workerPending.values()) cb(null);
-      workerPending.clear();
-      deepWorker = null;
-    };
+    deepWorker.onerror=e=>failed(e.message);
+    deepWorker.onmessageerror=()=>failed('无法读取后台结果');
+    deepWorker.postMessage({type:'init',data:{trains:DATA.trains, stations:ST, xfer:DATA.xfer}});
   } catch (e) {
+    deepWorker?.terminate();
     deepWorker = null;
   }
   return deepWorker;
@@ -1022,8 +1064,8 @@ function tripFare(legs) {
   const names = [];
   for (const g of legs) {
     const s = g.train.s;
-    const bi = s.findIndex((x) => x[0] === g.boardCode);
-    const ai = s.findIndex((x) => x[0] === g.alightCode);
+    const bi = g.si ?? s.findIndex((x) => x[0] === g.boardCode);
+    const ai = g.k ?? s.findIndex((x) => x[0] === g.alightCode);
     if (bi < 0 || ai <= bi) continue;
     const f = fareOf(g.train, bi, ai);
     if (!f) continue;
@@ -1058,13 +1100,18 @@ function applyMulti(multi, seq, want2, want3, paintSum, tip, prevTip) {
   deepPending = false;
   paintItems();
   let best = Infinity;
-  for (const it of state._items) if (it.dur < best) best = it.dur;
+  for (const it of state._visible) if (it.dur < best) best = it.dur;
   if (paintSum) paintSum(best, { t2: false, t3: false }, n2, n3);
   if (tip && tip.textContent === '正在算换 2 / 3 次…') tip.textContent = prevTip;
 }
 
 function kickDeep(PA, PB, want2, want3, paintSum) {
-  const seq = ++deepSeq;
+  const seq = deepSeq;
+  const key = JSON.stringify([PA.name,PB.name,state.dep,state.arr,state.day,state.buf,state.policy,[...state.types],want2,want3]);
+  if (state._multiKey === key) {
+    applyMulti(state._multi,seq,want2,want3,paintSum);
+    return;
+  }
   // 先给可见反馈，再让出两帧确保它真的画出来，最后才跑重活
   const tip = document.getElementById('sumTip');
   const prevTip = tip ? tip.textContent : '';
@@ -1072,50 +1119,53 @@ function kickDeep(PA, PB, want2, want3, paintSum) {
   requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => {
     if (seq !== deepSeq) return;
     const finish = (multi) => {
-      if (!multi) return;
+      if (!multi || seq !== deepSeq) return;
+      state._multiKey = key;
+      state._multi = multi;
       applyMulti(multi, seq, want2, want3, paintSum, tip, prevTip);
+    };
+    const fallback=()=>{
+      if (seq!==deepSeq) return;
+      try {
+        const value=multiTransfer(PA,PB);
+        if (value) return finish(value);
+      } catch (e) { window.__deepErr=String(e); }
+      deepPending=false;
+      paintItems();
+      paintSum(Infinity,{t2:false,t3:false},0,0);
+      if (tip) tip.textContent='多次换乘计算失败，请调整条件重试';
     };
     const w = getDeepWorker();
     if (w) {
       const id = ++workerReq;
-      const maxLegs = state.trSel.has('3') ? 4 : 3;
+      const maxLegs = want3 ? 4 : 3;
+      const returnRounds = [want2 && 3,want3 && 4].filter(Boolean);
       workerPending.set(id, (res) => {
-        if (!res) return finish(multiTransfer(PA, PB));
+        if (seq !== deepSeq) return;
+        if (!res) return fallback();
         finish({
-          list: res.journeys.filter((j) => j.legs.length >= 2 && j.legs.length <= maxLegs),
+          list: res.journeys,
           ladder: res.ladder,
         });
       });
       setTimeout(() => {
         if (seq !== deepSeq || !workerPending.has(id)) return;
         workerPending.delete(id);
-        finish(multiTransfer(PA, PB));
+        w.terminate();
+        if (deepWorker===w) deepWorker=null;
+        fallback();
       }, 12000);
       w.postMessage({
         type: 'search', id, a: PA.codes, b: PB.codes,
         opt: {
           depWin: state.dep, arrWin: state.arr,
           types: state.types.size ? Array.from(state.types) : null,
-          day: state.day, xfer: xferOpt(),
+          day: state.day, buf:XFER_BUF[state.buf], policy:state.policy, returnRounds, rounds:maxLegs,
         },
       });
       return;
     }
-    let multi = null;
-    try {
-      multi = multiTransfer(PA, PB);
-    } catch (e) {
-      deepPending = false;
-      paintItems();
-      return;
-    }
-    if (!multi || seq !== deepSeq || !state._items) {
-      deepPending = false;
-      paintItems();
-      return;
-    }
-
-    finish(multi);
+    fallback();
   }, 16)));
 }
 
@@ -1305,15 +1355,19 @@ function bindToTop() {
 
 /* ---------- URL 同步 ---------- */
 function writeURL() {
-  const p = new URLSearchParams();
+  const p = new URLSearchParams(location.search);
+  for (const key of ['from','to','d0','d1','a0','a1','day','hub','sort','tr','xfer','buf']) p.delete(key);
   if (state.from) p.set('from', state.from);
   if (state.to) p.set('to', state.to);
   if (state.dep[0] > 0) p.set('d0', hm(state.dep[0]));
   if (state.dep[1] < 1439) p.set('d1', hm(state.dep[1]));
   if (state.arr[0] > 0) p.set('a0', hm(state.arr[0]));
   if (state.arr[1] < 1439) p.set('a1', hm(state.arr[1]));
+  p.set('tab', $('#view-pair').hidden ? 'city' : 'pair');
+  if (state.buf !== 'normal') p.set('buf',state.buf);
   if (state.day) p.set('day', state.day);
-  if (state.sort !== 'dep') p.set('sort', state.sort);
+  if (state.sort !== 'smart') p.set('sort',state.sort);
+  if (state.policy !== 'all') p.set('xfer',state.policy);
   if (state.hub) p.set('hub', state.hub);
   {
     const sel = ['0', '1', '2', '3'].filter((k) => state.trSel.has(k));
@@ -1339,9 +1393,16 @@ function readURL() {
   state.to = $('#toCity').value.trim();
   state.dep = [t2m($('#depFrom').value) ?? 0, t2m($('#depTo').value) ?? 1439];
   state.arr = [t2m($('#arrFrom').value) ?? 0, t2m($('#arrTo').value) ?? 1439];
-  if (p.get('sort') && ['dep', 'arr', 'dur', 'tr'].includes(p.get('sort'))) {
+  if (p.get('sort') && ['smart','dep', 'arr', 'dur', 'tr'].includes(p.get('sort'))) {
     state.sort = p.get('sort');
     $('#sort').value = state.sort;
+  }
+  if (['all','checked','same'].includes(p.get('xfer'))) {
+    state.policy=$('#xPolicy').value=p.get('xfer');
+  }
+  if (Object.hasOwn(XFER_BUF,p.get('buf'))) {
+    state.buf = p.get('buf');
+    document.querySelectorAll('#xgChips .chip').forEach(c=>setChip(c,c.dataset.xg===state.buf));
   }
   if (p.get('hub')) state.hub = p.get('hub');
   if (p.get('tr')) {

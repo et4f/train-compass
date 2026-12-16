@@ -1693,3 +1693,56 @@ input[type="time"]:focus,
 
 /* 城市视图行内的票价 */
 .rc-fare { margin-left: 6px; color: var(--label-2); font-variant-numeric: tabular-nums; }
+
+/* 到站、再出发和余量始终与同一换乘站放在一起。 */
+.trip2 .times { align-items:center; row-gap:8px; }
+.trip2 .hop {
+  display:inline-grid;
+  grid-template-columns: auto auto;
+  align-items:center;
+  justify-items:center;
+  gap:2px 6px;
+  max-width:100%;
+  border-radius:10px;
+  padding:6px 9px;
+  line-height:1.35;
+  font-variant-numeric:tabular-nums;
+}
+.hop .stop-pair { grid-column:1/-1; font-weight:600; white-space:normal; }
+.hop .connection { grid-column:1/-1; }
+.trial-examples { margin:0 0 14px; }
+.trial-examples button { font-size:12px; }
+.trial-examples .chip { padding:7px 12px; }
+button.more { justify-self:center; align-self:center; }
+
+.scope { font-size:12px; font-weight:500; margin-left:6px; color:var(--label-2); }
+.scope[data-kind="station"] { color:var(--tint); }
+.rank-help { margin:0 16px 14px; padding:10px 0; color:var(--label-2); font-size:13px; line-height:1.65; }
+.rank-help summary { color:var(--tint); cursor:pointer; }
+.rank-help p { margin:6px 0; }
+.trip2.first-choice { box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tint) 48%,transparent); }
+.rank-note { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--label-2); margin-bottom:8px; }
+.rank-note strong { font-size:12px; color:var(--tint); }
+.hop .gap-info { grid-column:1/-1; color:var(--label-2); font-size:11px; }
+.hop .gap-info.warn { color:var(--orange); font-weight:600; }
+#examples { gap:8px; }
+.rank-note.uncertain { color:var(--orange); font-weight:600; }
+
+.endpoint { display:inline-flex; align-items:baseline; gap:6px; white-space:nowrap; }
+#view-pair .sum-main { gap:10px; }
+#view-pair .sec { flex-wrap:wrap; row-gap:3px; }
+#view-pair .sectip { white-space:nowrap; }
+@media(max-width:560px) {
+  .trip2:not(.lv0) .times { display:grid; grid-template-columns:40px minmax(0,1fr); gap:8px 6px; }
+  .trip2:not(.lv0) .endpoint:first-child { grid-column:1/-1; }
+  .trip2:not(.lv0) .leg { justify-self:center; }
+  .trip2:not(.lv0) .hop { justify-self:start; grid-template-columns:auto auto; white-space:normal; max-width:100%; }
+  .trip2:not(.lv0) .hop em { text-align:center; }
+  .trip2 .hop .gap-info { text-align:center; }
+  .trip2 .endpoint { flex-wrap:wrap; white-space:normal; gap:5px; }
+}
+@media(max-width:360px) {
+  .trip2:not(.lv0) .hop { grid-template-columns:auto; }
+  .trip2 .endpoint .sn { white-space:normal; }
+}
+

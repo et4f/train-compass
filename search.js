@@ -1,310 +1,261 @@
-/* 车次罗盘 · 路径搜索核（标签式，按乘车轮次推进）
- *
- * 规则对齐 Pareto-RAPTOR 的轮次定义：
- *   第 0 轮 = 站在起点，还没上车
- *   第 k 轮 = 已经坐了 k 趟车，实际换乘 k-1 次
- *   同一趟车中途继续坐不增加轮次
- *
- * 每个车站保留若干个「到达标签」。同一车站里，若 A.到达 ≤ B.到达 且 A.乘车次数 ≤ B.乘车次数，
- * 则 A 支配 B。但我们额外保留 K 个标签而不是 1 个，因为产品上有「到达时间窗」这个约束：
- * 最早到达若落在窗外，次早的可能才在窗内。
- */
+/* 车次罗盘 · 按乘车轮次和发车事件接续。分钟均相对旅客出发日零点。 */
 (function (root) {
-  const MAX_ROUNDS = 4;      // 最多坐 4 趟车（换乘 3 次）
-  const LABELS_PER_STOP = 8; // 每站每轮保留的标签数（最早到达 3 + 总时长最短 3）
-  const MAX_WAIT = 360;     // 单次候车上限 18 小时，超过不算接续
-  const HORIZON = 3 * 1440;  // 从出发日 0 点起最多看 3 天
+  'use strict';
+  const DAY = 1440, MAX_ROUNDS = 4, MAX_WAIT = 360, HORIZON = 3 * DAY;
+  const lm = m => ((m % DAY) + DAY) % DAY;
+  const inRange = (t,[a,b]) => a <= b ? a <= t && t <= b : a <= t || t <= b;
 
-  const lm = (min) => (min % 1440 + 1440) % 1440;
+  // m 按列车始发日记录。旅客可能在次日才换车，也可能登上昨天始发的车。
+  function runsOn(t, si, depAbs, day) {
+    if (!day || !t.m) return true;
+    const offset = Math.floor(depAbs / DAY) - Math.floor(t.s[si][2] / DAY);
+    return t.m.includes(((day - 1 + offset) % 7 + 7) % 7 + 1);
+  }
 
-  /**
-   * 换乘接续最少留多少分钟。
-   * xfer = { baseSame, baseDiff, same:{站码:分钟}, diff:{"A|B":分钟}, buf }
-   * buf 是用户选的缓冲档位（保守 +15 / 标准 0 / 赶时间 -5）。
-   * 表里没有的站退回 base，没给表就退回旧的 minSame / minDiff。
-   */
-  function gapFor(xfer, arrCode, depCode, fallbackSame, fallbackDiff) {
-    if (!xfer) return arrCode === depCode ? fallbackSame || 0 : fallbackDiff || 0;
-    const buf = Number(xfer.buf) || 0;
-    if (arrCode === depCode) {
-      const v = (xfer.same && xfer.same[arrCode]) || xfer.baseSame || 12;
-      return Math.max(0, v + buf);
+  const pairKey=(a,b)=>a<b?a+'|'+b:b+'|'+a;
+  function sourceFor(x,a,b) {
+    if (a===b) return 'same';
+    const key=pairKey(a,b);
+    if (x?.manual?.[key]) return 'manual';
+    if (x?.flags?.[a]==='suspect' || x?.flags?.[b]==='suspect' || x?.suspectPairs?.[key]) return 'suspect';
+    if (x?.diff?.[a+'|'+b]!=null || x?.diff?.[b+'|'+a]!=null) return 'model';
+    return 'missing';
+  }
+
+  function gapFor(x,a,b,same=0,diff=same) {
+    if (!x) return a===b?same:diff;
+    const src=sourceFor(x,a,b);
+    if (a!==b && (x.policy==='same' || (x.policy==='checked' && (src==='missing'||src==='suspect')))) return Infinity;
+    const base = src==='same' ? (x.same?.[a] ?? x.baseSame ?? 12)
+      : src==='suspect' ? (x.suspectGap ?? 120)
+      : (x.diff?.[a+'|'+b] ?? x.diff?.[b+'|'+a] ?? x.baseDiff ?? 60);
+    return Math.max(0,base+(Number(x.buf)||0));
+  }
+
+  // 城市查询的集合包含全城站码，指定站只包含一个站码。禁止掉头回原点、已到终点再换车。
+  function canTransfer(code,fromCodes,toCodes) {
+    return !fromCodes.has(code) && !toCodes.has(code);
+  }
+
+  function usedTrip(prev,trip) {
+    for (let p=prev;p;p=p.from) if (p.trip===trip) return true;
+    return false;
+  }
+
+  // 加权值只参与推荐，不修改发到时刻和换乘可行性。
+  function costOfHop(x,a,b,arr,dep,slack) {
+    const src=sourceFor(x,a,b);
+    const tight=slack<=5?25:slack<15?10:0;
+    let overnight=0;
+    for (let t=Math.floor(arr/DAY)*DAY;t<=dep;t+=DAY) {
+      overnight+=Math.max(0,Math.min(dep,t+360)-Math.max(arr,t));
     }
-    const k = arrCode + '|' + depCode;
-    const v =
-      (xfer.diff && (xfer.diff[k] != null ? xfer.diff[k] : xfer.diff[depCode + '|' + arrCode])) ||
-      xfer.baseDiff ||
-      60;
-    return Math.max(0, v + buf);
+    return 15 + (a!==b?30:0) + tight + (overnight>=60?20:0)
+      + (src==='suspect'?35:src==='missing'?20:0);
   }
 
-  /** 表里最短的一档（含缓冲），给「最早可发车时刻」做下界，别漏掉 10 分钟那种接续 */
-  function gapFloor(xfer, fallbackSame, fallbackDiff) {
-    if (!xfer) return Math.max(0, Math.min(fallbackSame || 0, fallbackDiff || 0));
-    const buf = Number(xfer.buf) || 0;
-    let m = Infinity;
-    for (const k in xfer.same || {}) m = Math.min(m, xfer.same[k]);
-    for (const k in xfer.diff || {}) m = Math.min(m, xfer.diff[k]);
-    if (!Number.isFinite(m)) m = xfer.baseSame || 12;
-    return Math.max(0, m + buf);
+  function journeyCost(legs,x) {
+    let cost=legs[legs.length-1].arrAbs-legs[0].depAbs;
+    for (let i=1;i<legs.length;i++) {
+      const prev=legs[i-1], next=legs[i], a=prev.alightCode,b=next.boardCode;
+      const slack=next.depAbs-prev.arrAbs-gapFor(x,a,b);
+      cost+=costOfHop(x,a,b,prev.arrAbs,next.depAbs,slack);
+    }
+    return cost;
   }
 
-  function createRouter(DATA, ST, CIX) {
-    const trains = DATA.trains;
-    const N = trains.length;
+  // 同一后续发车事件上，越晚出发总耗时越短。平局时优先少换站、余量大。
+  function better(a,b) {
+    return !b || a.start > b.start || (a.start === b.start &&
+      (a.cross < b.cross || (a.cross === b.cross && a.slack > b.slack)));
+  }
+  function compare(a,b) {
+    return (a.arr-a.start)-(b.arr-b.start) || a.cross-b.cross || b.slack-a.slack || a.arr-b.arr;
+  }
 
-    // ---- 每站发车事件，按「当天时刻」排序 ----
-    const byStation = new Map();        // 站码 -> [{ti, si, t}]  t = 当天发车分钟
-    for (let ti = 0; ti < N; ti++) {
-      const s = trains[ti].s;
-      for (let si = 0; si < s.length; si++) {
-        const d = s[si][2];
+  function rebuild(label) {
+    const legs = [];
+    for (let p=label; p; p=p.from) {
+      const {trip,train,si,k,depAbs,arr} = p;
+      legs.push({trip,train,si,k,depAbs,arrAbs:arr,boardCode:train.s[si][0],alightCode:train.s[k][0]});
+    }
+    legs.reverse();
+    const {arr,start} = label;
+    return {legs,arr,start,dur:arr-start,boardings:legs.length,transfers:legs.length-1,
+      code:legs[legs.length-1].alightCode};
+  }
+
+  function createRouter(data, st = data.stations) {
+    const trains = data.trains;
+    const city = code => st[code]?.[1] || code;
+    const stations = new Map(), byCity = new Map();
+    // 站级发车表只排一次。相同城市的每个车站都可能提供不同的接续。
+    for (let trip=0; trip<trains.length; trip++) {
+      const s = trains[trip].s;
+      for (let si=0; si<s.length-1; si++) {
+        const [code,,d] = s[si];
         if (d == null) continue;
-        const code = s[si][0];
-        let arr = byStation.get(code);
-        if (!arr) byStation.set(code, (arr = []));
-        arr.push({ ti, si, t: lm(d) });
+        if (!stations.has(code)) {
+          stations.set(code, []);
+          if (!byCity.has(city(code))) byCity.set(city(code), []);
+          byCity.get(city(code)).push(code);
+        }
+        stations.get(code).push({trip,si,time:lm(d)});
       }
     }
-    for (const arr of byStation.values()) arr.sort((a, b) => a.t - b.t);
+    for (const events of stations.values()) events.sort((a,b)=>a.time-b.time);
 
-    // 城市级发车索引：一趟车在一个城市只算一次，换站时多留 minDiff
-    const cityDep = new Map();
-    for (let ti = 0; ti < N; ti++) {
-      const s2 = trains[ti].s;
-      for (let si = 0; si < s2.length; si++) {
-        if (s2[si][2] == null) continue;
-        const inf = ST[s2[si][0]];
-        if (!inf) continue;
-        let a = cityDep.get(inf[1]);
-        if (!a) cityDep.set(inf[1], (a = []));
-        a.push({ ti, si, t: lm(s2[si][2]), code: s2[si][0] });
-      }
-    }
-    for (const a of cityDep.values()) a.sort((x, y) => x.t - y.t);
-
-    function eachCityDeparture(city, minAbs, cb) {
-      const arr = cityDep.get(city);
-      if (!arr || !arr.length) return;
-      const base = Math.floor(minAbs / 1440) * 1440;
-      const target = minAbs - base;
-      let lo = 0, hi = arr.length;
-      while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m].t < target) lo = m + 1; else hi = m; }
-      for (let i = 0; i < arr.length; i++) {
-        const idx = lo + i;
-        const e = arr[idx % arr.length];
-        const abs = base + e.t + (idx >= arr.length ? 1440 : 0);
-        if (abs > HORIZON) break;
-        if (cb(e, abs) === false) break;
-      }
-    }
-
-
-
-    // ---- 每趟车到终点集的首个停靠（用于直达与终点判定） ----
-    function destIndex(toSet) {
-      const toJ = new Int32Array(N).fill(-1);
-      const toA = new Int32Array(N);
-      for (let ti = 0; ti < N; ti++) {
-        const s = trains[ti].s;
-        for (let j = 0; j < s.length; j++) {
-          if (s[j][1] != null && toSet.has(s[j][0])) { toJ[ti] = j; toA[ti] = s[j][1]; break; }
+    function search(fromCodes, toCodes, opt = {}) {
+      const {types, day=0, depWin=[0,1439], arrWin=[0,1439], xfer} = opt;
+      const rounds = Math.max(1,Math.min(MAX_ROUNDS, opt.rounds || MAX_ROUNDS));
+      const limit = Math.min(HORIZON, opt.arrLimit ?? Infinity);
+      const allow=code=>canTransfer(code,fromCodes,toCodes);
+      const requested=opt.returnRounds ? new Set(opt.returnRounds) : null;
+      const perRound = [], journeys = [], ladder = [];
+      const target = new Int32Array(trains.length).fill(-1);
+      for (let trip=0; trip<trains.length; trip++) {
+        const s = trains[trip].s;
+        for (let k=s.length-1; k>0; k--) {
+          if (s[k][1] != null && toCodes.has(s[k][0])) { target[trip]=k; break; }
         }
       }
-      return { toJ, toA };
-    }
-
-    /** 在站 code 上，从最早可行时刻 minAbs 开始遍历发车事件（按当天时刻环形一遍） */
-    function eachDeparture(code, minAbs, cb) {
-      const arr = byStation.get(code);
-      if (!arr || !arr.length) return;
-      const base = Math.floor(minAbs / 1440) * 1440;
-      const target = minAbs - base;
-      let lo = 0, hi = arr.length;
-      while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m].t < target) lo = m + 1; else hi = m; }
-      for (let i = 0; i < arr.length; i++) {
-        const e = arr[(lo + i) % arr.length];
-        const abs = base + e.t + (lo + i >= arr.length ? 1440 : 0);
-        if (abs > HORIZON) break;
-        if (cb(e, abs) === false) break;
+      // 最后一轮可在任何一个目标站下车，发车点必须早于最后一次目标停靠。
+      const last = new Map();
+      for (const [code,events] of stations) {
+        const usable = events.filter(e=>e.si<target[e.trip]);
+        if (usable.length) last.set(code,usable);
       }
-    }
-
-    /**
-     * 核心搜索
-     * @param {Set<string>} fromCodes 起点站码集合
-     * @param {Set<string>} toCodes   终点站码集合
-     * @param {object} opt { depWin, arrWin, types, day, minSame, minDiff, arrLimit }
-     * @returns {{ ladder, journeys, perRound }}
-     */
-    function search(fromCodes, toCodes, opt) {
-      const types = opt.types || null;
-      const day = opt.day || 0;
-      const depWin = opt.depWin || [0, 1439];
-      const { toJ, toA } = destIndex(toCodes);
-
-      // labels: 站码 -> [{arr, boardings, prev}]，prev = {code, trip, si, k, depAbs, arrAbs}
-      const perRound = []; // perRound[r] = Map(站码 -> [labels])
-
-      // 换乘接续的最短间隔：站级表（opt.xfer）优先，没给就退回旧的固定值。
-      const minSame = Number.isFinite(opt.minSame) ? opt.minSame : 0;
-      const minDiff = Number.isFinite(opt.minDiff) ? opt.minDiff : minSame;
-      const xfer = opt.xfer || null;
-      const floorGap = gapFloor(xfer, minSame, minDiff);
-
-      // 到达时刻上限（绝对分钟）。opt.arrLimit 是额外的收紧条件，
-      // 无论给不给，最终都不会超过 HORIZON（3 天）。
-      const arrLimit = Number.isFinite(opt.arrLimit)
-        ? Math.min(opt.arrLimit, HORIZON)
-        : HORIZON;
-
-      const push = (code, label, bucket) => {
-        if (label.arr > arrLimit) return false;
-        let arr = bucket.get(code);
-        if (!arr) bucket.set(code, (arr = []));
-        for (const old of arr) {
-          if (old.arr <= label.arr && old.boardings <= label.boardings && (old.arr - old.start) <= (label.arr - label.start)) return false;
-        }
-        arr.push(label);
-        arr.sort((a, b) => a.arr - b.arr);
-        // 混合保留：最早的 3 个 + 总时长最短的 3 个，去重后不超过 LABELS_PER_STOP
-        const keepSet = new Set();
-        for (let i = 0; i < arr.length && keepSet.size < 4; i++) keepSet.add(arr[i]);
-        const byStart = [...arr].sort((a, b) => b.start - a.start);
-        for (let i = 0; i < byStart.length && keepSet.size < LABELS_PER_STOP; i++) keepSet.add(byStart[i]);
-        const next = arr.filter((x) => keepSet.has(x));
-        bucket.set(code, next);
-        return next.includes(label);
-      };
-
-      // 同城异站换乘不用额外扩散：cityDep 已经把该城市所有车站的发车
-      // 事件收在一起，换到同城别的站时按 opt.minDiff 扣时间即可
-      // （见下面 needGap 的判断），所以不需要 spreadCities。
-
-      // 开行日按「上车日」算：始发日 + 该站累计天数，再折算回星期
-      const boardingDay = (minAbs) => {
-        const off = Math.floor((minAbs || 0) / 1440);
-        return (((day - 1 - off) % 7) + 7) % 7 + 1;
-      };
-      const okTrip = (t, boardMin) => {
-        if (types && !types.has(t.t)) return false;
-        if (!day || !t.m) return true;
-        return t.m.includes(boardMin == null ? day : boardingDay(boardMin));
-      };
-
-      // ---- 第 1 轮：从起点站上车 ----
-      const r1 = new Map();
-      for (const fc of fromCodes) {
-        eachDeparture(fc, 0, (e, absDep) => {
-          const t = trains[e.ti];
-          if (!okTrip(t, t.s[e.si][2])) return;
-          if (!inRange(lm(absDep), depWin[0], depWin[1])) return;
-          const s = t.s;
-          const seenCity = new Set();
-          for (let k = e.si + 1; k < s.length; k++) {
-            if (s[k][1] == null) continue;
-            const arrAbs = absDep + (s[k][1] - s[e.si][2]);
-            if (arrAbs > arrLimit) break;
-            const cty = ST[s[k][0]] ? ST[s[k][0]][1] : s[k][0];
-            if (seenCity.has(cty)) continue;
-            seenCity.add(cty);
-            push(s[k][0], {
-              arr: arrAbs, start: absDep, boardings: 1,
-              prev: { code: fc, trip: e.ti, si: e.si, k, depAbs: absDep },
-            }, r1);
-          }
-        });
-      }
-      perRound[1] = r1;
-
-      // ---- 第 k 轮 ----
-      for (let r = 2; r <= MAX_ROUNDS; r++) {
-        const cur = new Map();
-        const sources = perRound[r - 1] || new Map();
-        for (const [code, labels] of sources) {
-          const city = ST[code] ? ST[code][1] : null;
-          if (!city) continue;
-          for (const L of labels) {
-            eachCityDeparture(city, L.arr + floorGap, (e, absDep) => {
-              const needGap = gapFor(xfer, code, e.code, minSame, minDiff);
-              if (absDep - L.arr < needGap) return;
-              if (absDep - L.arr > MAX_WAIT) return false;
-              const t = trains[e.ti];
-              if (!okTrip(t, t.s[e.si][2])) return;
-              if (L.prev && L.prev.trip === e.ti) return; // 同一趟车不算换乘
-              const s2 = t.s;
-              for (let k = e.si + 1; k < s2.length; k++) {
-                if (s2[k][1] == null) continue;
-                const arrAbs = absDep + (s2[k][1] - s2[e.si][2]);
-                if (arrAbs > HORIZON) break;
-                push(s2[k][0], {
-                  arr: arrAbs, start: L.start, boardings: r,
-                  prev: { code: e.code, trip: e.ti, si: e.si, k, depAbs: absDep, fromLabel: L },
-                }, cur);
-              }
-            });
-          }
-        }
-        perRound[r] = cur;
-        if (!cur.size) break;
-      }
-
-      // ---- 汇总：每个终点站，各轮的最早到达 ----
-      const ladder = [];   // [{boardings, transfers, arr, journey}]
-      const journeys = []; // 所有可还原的行程（用于展示）
-      const seen = new Set();
-      for (let r = 1; r <= MAX_ROUNDS; r++) {
-        const bucket = perRound[r];
-        if (!bucket) continue;
-        let best = null, bestCode = null;
-        for (const tc of toCodes) {
-          const labels = bucket.get(tc);
-          if (!labels) continue;
-          for (const L of labels) {
-            const d = L.arr - L.start;
-            if (!best || d < best.arr - best.start) { best = L; bestCode = tc; }
-            if (!inRange(lm(L.arr), opt.arrWin[0], opt.arrWin[1])) continue;
-            const j = rebuild(L, tc);
-            const key = j.legs.map((x) => x.train.c + x.depAbs).join('|');
-            if (!seen.has(key)) { seen.add(key); journeys.push(j); }
-          }
-        }
-        if (best) {
-          const j = rebuild(best, bestCode);
-          ladder.push({ boardings: r, transfers: r - 1, arr: best.arr, start: best.start, dur: best.arr - best.start, journey: j });
-        }
-      }
-
-      function rebuild(L, destCode) {
-        const legs = [];
-        let cur = L, code = destCode;
-        while (cur && cur.prev) {
-          const p = cur.prev;
-          legs.unshift({
-            trip: p.trip, train: trains[p.trip],
-            boardCode: p.code, alightCode: code,
-            depAbs: p.depAbs, arrAbs: cur.arr,
-            si: p.si, k: p.k,
-          });
-          code = p.code;
-          cur = p.fromLabel || null;
-        }
-        return { legs, arr: L.arr, start: L.start, dur: L.arr - L.start, boardings: L.boardings, transfers: L.boardings - 1, code: destCode };
-      }
-
-      // 累计：允许换 k 次时，最快时长取 0..k 的最小值
       let bestSoFar = Infinity;
-      for (const l of ladder) {
-        if (l.dur < bestSoFar) bestSoFar = l.dur;
-        l.durAll = bestSoFar;
+      for (let r=1; r<=rounds; r++) {
+        const arrivals = new Map(), completed = [];
+        perRound[r] = arrivals;
+        const eventsAt = r===rounds ? last : stations;
+        const boarded = new Map();
+
+        // 按列车及其真实始发日分组。同一上车事件只扩展最短用时的可行前缀。
+        function board(e, depAbs, from, cross=0, slack=Infinity) {
+          const {trip,si} = e, train = trains[trip];
+          if (types && !types.has(train.t)) return;
+          if (!runsOn(train,si,depAbs,day)) return;
+          const base = depAbs - train.s[si][2];
+          const key = trip + trains.length * (base / DAY);
+          let ride = boarded.get(key);
+          if (!ride) {
+            ride = {trip,train,base,at:[]};
+            boarded.set(key,ride);
+          }
+          const old = ride.at[si];
+          const start = from ? from.start : depAbs;
+          if (old && old.start > start) return;
+          const candidate = {from,si,depAbs,start,cross,slack};
+          if (better(candidate,old)) ride.at[si]=candidate;
+        }
+
+        if (r===1) {
+          for (const code of fromCodes) for (const e of eventsAt.get(code) || []) {
+            if (inRange(e.time,depWin)) board(e,e.time,null);
+          }
+        } else {
+          for (const [a,labels] of perRound[r-1]) {
+            if (!allow(a)) continue;
+            labels.sort((x,y)=>x.arr-y.arr);
+            for (const b of byCity.get(city(a)) || []) {
+              if (!allow(b)) continue;
+              const events = eventsAt.get(b);
+              if (!events) continue;
+              const gap = gapFor(xfer,a,b,opt.minSame,opt.minDiff);
+              if (gap > MAX_WAIT) continue;
+              const begin = labels[0].arr + gap;
+              const end = Math.min(limit,labels[labels.length-1].arr + MAX_WAIT);
+              // 滑动窗口 [发车-360, 发车-gap]。队首是最晚出发的可行前缀。
+              const q = [];
+              let head=0, lo=0, hi=0;
+              for (let base=Math.floor(begin/DAY)*DAY; base<=end; base+=DAY) {
+                for (const e of events) {
+                  const d = base+e.time;
+                  if (d < begin) continue;
+                  if (d > end) break;
+                  while (hi<labels.length && labels[hi].arr<=d-gap) {
+                    const item=labels[hi++];
+                    while (q.length>head && better(item,q[q.length-1])) q.pop();
+                    q.push(item);
+                  }
+                  while (lo<hi && labels[lo].arr<d-MAX_WAIT) lo++;
+                  while (head<q.length && q[head].arr<d-MAX_WAIT) head++;
+                  if (head===q.length) continue;
+                  let prev=q[head];
+                  // 最优前缀若与后车同一趟，回到完整的有效区间找替代。
+                  if (usedTrip(prev,e.trip)) {
+                    prev=null;
+                    for (let i=lo; i<hi; i++) {
+                      const v=labels[i];
+                      if (!usedTrip(v,e.trip) && better(v,prev)) prev=v;
+                    }
+                    if (!prev) continue;
+                  }
+                  board(e,d,prev,prev.cross+Number(a!==b),Math.min(prev.slack,d-prev.arr-gap));
+                }
+              }
+            }
+          }
+        }
+
+        // 同一班车从前往后只扫一遍。先允许下车，再处理本站上车。
+        for (const {trip,train,base,at} of boarded.values()) {
+          let p=null, passed=false;
+          const s=train.s;
+          for (let k=0; k<s.length; k++) {
+            const [code,t] = s[k];
+            if (p && t!=null) {
+              const arr=base+t;
+              if (arr>limit) break;
+              const goal=toCodes.has(code) && inRange(lm(arr),arrWin);
+              const onward=r<rounds && allow(code) && !passed;
+              if ((goal || onward) && arr>p.depAbs) {
+                const label={trip,train,k,arr,si:p.si,depAbs:p.depAbs,from:p.from,
+                  start:p.start,cross:p.cross,slack:p.slack};
+                if (goal && (!requested || requested.has(r))) completed.push(label);
+                if (onward || goal) {
+                  if (!arrivals.has(code)) arrivals.set(code,[]);
+                  arrivals.get(code).push(label);
+                }
+              }
+            }
+            if (p && toCodes.has(code)) passed=true;
+            if (at[k] && (passed || better(at[k],p))) { p=at[k]; passed=false; }
+          }
+        }
+        // 展示上限不参与下一轮搜索。不同终点、车次组合只在展示时去重。
+        if (!arrivals.size) break;
+        if (!completed.length) continue;
+        completed.sort(compare);
+        const seen=new Set(), candidates=[];
+        for (const l of completed) {
+          const j=rebuild(l);
+          const key=j.legs.map(g=>g.trip+'@'+g.depAbs).join('|');
+          if (seen.has(key)) continue;
+          if (!seen.size) {
+            bestSoFar=Math.min(bestSoFar,j.dur);
+            ladder.push({boardings:r,transfers:r-1,arr:j.arr,start:j.start,dur:j.dur,durAll:bestSoFar,journey:j});
+          }
+          seen.add(key);
+          j.cost=journeyCost(j.legs,xfer);
+          candidates.push(j);
+        }
+        // 同一个展示池保留最快和推荐候选。切换排序无需再跑搜索。
+        const selected=new Set(candidates.slice(0,30));
+        if (candidates.length>30) {
+          for (const j of candidates.sort((a,b)=>a.cost-b.cost || a.dur-b.dur)) {
+            selected.add(j);
+            if (selected.size>=60) break;
+          }
+        }
+        journeys.push(...[...selected].sort((a,b)=>a.dur-b.dur));
       }
-      return { ladder, journeys, perRound };
+      return {journeys,ladder,perRound};
     }
-
-    function inRange(v, a, b) { return a <= b ? v >= a && v <= b : v >= a || v <= b; }
-
-    return { search };
+    return {search};
   }
-
-  root.RS = { createRouter, MAX_ROUNDS, LABELS_PER_STOP, gapFor, gapFloor };
+  root.RS = {createRouter,MAX_ROUNDS,MAX_WAIT,runsOn,gapFor,sourceFor,canTransfer,costOfHop,journeyCost};
 })(typeof window !== 'undefined' ? window : globalThis);
+
