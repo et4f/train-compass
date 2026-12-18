@@ -1,14 +1,28 @@
 {
   "summary": {
-    "pairs": 22802,
+    "pairs": 22811,
     "manual": 15,
     "model": 22787,
-    "missing": 0,
+    "missing": 9,
     "suspect": 0,
     "over500": 5,
     "modelAtCap": 14871,
-    "missingStations": 0,
+    "missingStations": 1,
     "suspectStations": 0
   },
-  "stations": []
+  "stations": [
+    {
+      "code": "U:永州北",
+      "name": "永州北",
+      "city": "永州",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 1,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    }
+  ]
 }
