@@ -101,6 +101,9 @@ jobs:
             if (noCode) { console.error(`::error::${noCode} 趟车缺车次号`); process.exit(1); }
           '
 
+      - name: 校验车次号和变号区段
+        run: node scripts/test-codes.mjs --audit-only
+
       - name: 重建单文件版
         run: node scripts/build-standalone.mjs
 

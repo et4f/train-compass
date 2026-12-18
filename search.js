@@ -37,8 +37,12 @@
     return !fromCodes.has(code) && !toCodes.has(code);
   }
 
-  function usedTrip(prev,trip) {
-    for (let p=prev;p;p=p.from) if (p.trip===trip) return true;
+  // 号码用于展示；内部编号用于识别同一趟车。没有区段依据时并列显示。
+  const trainCodes = t => [t.c,...(t.a || [])];
+  const boardingCode = (t,i) => t.bc?.[i] || (t.a?.length ? trainCodes(t).join('/') : t.c);
+  const sameTrain = (a,b) => a === b || !!(a.n && a.n === b.n);
+  function usedTrip(prev,train) {
+    for (let p=prev;p;p=p.from) if (sameTrain(p.train,train)) return true;
     return false;
   }
 
@@ -185,11 +189,11 @@
                   if (head===q.length) continue;
                   let prev=q[head];
                   // 最优前缀若与后车同一趟，回到完整的有效区间找替代。
-                  if (usedTrip(prev,e.trip)) {
+                  if (usedTrip(prev,trains[e.trip])) {
                     prev=null;
                     for (let i=lo; i<hi; i++) {
                       const v=labels[i];
-                      if (!usedTrip(v,e.trip) && better(v,prev)) prev=v;
+                      if (!usedTrip(v,trains[e.trip]) && better(v,prev)) prev=v;
                     }
                     if (!prev) continue;
                   }
@@ -232,7 +236,7 @@
         const seen=new Set(), candidates=[];
         for (const l of completed) {
           const j=rebuild(l);
-          const key=j.legs.map(g=>g.trip+'@'+g.depAbs).join('|');
+          const key=j.legs.map(g=>(g.train.n || g.trip)+'@'+g.depAbs).join('|');
           if (seen.has(key)) continue;
           if (!seen.size) {
             bestSoFar=Math.min(bestSoFar,j.dur);
@@ -256,6 +260,6 @@
     }
     return {search};
   }
-  root.RS = {createRouter,MAX_ROUNDS,MAX_WAIT,runsOn,gapFor,sourceFor,canTransfer,costOfHop,journeyCost};
+  root.RS = {trainCodes,boardingCode,sameTrain,createRouter,MAX_ROUNDS,MAX_WAIT,runsOn,gapFor,sourceFor,canTransfer,costOfHop,journeyCost};
 })(typeof window !== 'undefined' ? window : globalThis);
 

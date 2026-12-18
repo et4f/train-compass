@@ -2,7 +2,7 @@
  * 第二步：抓取每趟列车的完整经停时刻表（可断点续传）
  *
  * 接口：https://kyfw.12306.cn/otn/czxx/queryByTrainNo?train_no=&from_station_telecode=&to_station_telecode=&depart_date=
- * 输出：data/schedules/<train_no>.json   { code, trainNo, stops:[{station,arr,dep,no}] }
+ * 输出：data/schedules/<train_no>.json   { code, trainNo, codes, stops:[{station,arr,dep,code?}] }
  *
  * 用法：node scripts/02-fetch-schedules.mjs [日期YYYY-MM-DD] [类型过滤，如 ZTK]
  */
@@ -64,10 +64,11 @@ async function getTimetable(train) {
       if (!Array.isArray(rows)) return null;
       const stops = rows.map((s) => ({
         station: s.station_name,
+        ...(s.station_train_code ? { code: s.station_train_code } : {}),
         arr: s.arrive_time === '----' ? null : s.arrive_time,
         dep: s.start_time === '----' ? null : s.start_time,
       }));
-      return stops.length ? { code: train.code, trainNo: train.trainNo, stops } : null;
+      return stops.length ? { code: train.code, codes: train.codes || [train.code], trainNo: train.trainNo, stops, date: DATE } : null;
     } catch (e) {
       if (i === 5) throw e;
       // 网络层失败（fetch failed/超时/5xx）指数退避到 90 秒，500/800ms 急速重试撞不上恢复的出口

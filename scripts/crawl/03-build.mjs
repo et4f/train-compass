@@ -5,6 +5,7 @@
  * 字段约定（前端 search.js / radar.js / app.js 都按这套读）：
  *   n   内部车次号（train_no）
  *   c   车次号（Z16 / G1 …）
+ *   a   同一趟车的其他车次号；bc[i] 为第 i 站上车时使用的号码，未知时不推断
  *   t   字头类型（G/D/C/S/Z/N/V/Y/T/K/X）
  *   d   相对基准日的日期偏移数组，缺省 = 每天开
  *   m   开行星期数组，1=周一 … 7=周日，缺省 = 每天开
@@ -17,6 +18,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { consolidate, scheduleRecord, audit } from '../train-codes.mjs';
 
 const DATA = path.resolve(import.meta.dirname, '..', '..', 'data');
 // 两种目录名都认：scripts/crawl/02 用 schedules/，本地调试用 sch/
@@ -99,17 +101,15 @@ async function loadGMask() {
   return { byCode, sampleDays: sample };
 }
 
-/** 读现有 data/app.json 当底稿（车次号 -> 车次） */
+// 底稿包含离线缓存中已不存在的别名和时刻，损坏时中止以免误删。
 async function readBase() {
-  const empty = { trains: [], byNo: new Map() };
   try {
     const d = JSON.parse(await fs.readFile(path.join(DATA, 'app.json'), 'utf8'));
-    if (!Array.isArray(d.trains)) return empty;
-    const byNo = new Map();
-    for (const t of d.trains) if (t && t.n) byNo.set(t.n, t);
-    return { trains: d.trains, byNo };
-  } catch {
-    return empty;
+    if (!Array.isArray(d.trains)) throw Error('底稿缺少 trains');
+    return d;
+  } catch (e) {
+    if (e.code==='ENOENT') return {trains:[]};
+    throw e;
   }
 }
 
@@ -230,10 +230,13 @@ async function main() {
   }
 
   // 相对日期偏移（每天开行的车次记 [0,1,2…]）
-  const daysMap = new Map();
+  const daysMap = new Map(), indexByNo = new Map();
   try {
     const idx = JSON.parse(await fs.readFile(path.join(DATA, 'index.json'), 'utf8'));
-    for (const t of idx) if (Array.isArray(t.days)) daysMap.set(t.trainNo, t.days);
+    for (const t of idx) {
+      indexByNo.set(t.trainNo,t);
+      if (Array.isArray(t.days)) daysMap.set(t.trainNo,t.days);
+    }
   } catch {
     /* 没有索引就当作每天都开 */
   }
@@ -251,23 +254,19 @@ async function main() {
 
   const schedDirs = await findSchedDirs();
 
-  // 两个目录可能都有数据：scripts/crawl/02 抓的是普速，data/sch 是后来补抓的高铁动集。
-  // 注意同一个内部车次号可能对应两个车次号（如 D7905 与 D7908 是同一趟车），
-  // 所以去重必须按「车次号」做，不能按内部车次号做。
+  // schedules 是当前抓取结果，sch 是历史缓存。重复记录只补同车号码，不混拼时刻。
   const files = [];
   for (const { dir, files: list } of schedDirs) {
     for (const f of list) files.push({ dir, name: f });
   }
-  if (!files.length && !base.length) {
+  if (!files.length && !base.trains.length) {
     console.error('没有找到时刻表目录（data/schedules 或 data/sch），也没有可用的底稿');
     process.exit(1);
   }
 
-  const trains = [];
-  const byCode = new Map();
+  const fresh = [];
   let empty = 0;
   let dropped = 0;
-  let dup = 0;
   const unknownNames = new Set();
 
   for (const { dir, name: f } of files) {
@@ -309,10 +308,8 @@ async function main() {
 
     const stops = s.stops.map((st, i) => ({ station: codes[i], arr: st.arr, dep: st.dep }));
     const abs = absolutize(stops);
-    const type = (s.code || '').replace(/[^A-Za-z]/g, '').toUpperCase() || 'K';
     const trainNo = s.trainNo || f.replace(/\.json$/, '').split('__')[0];
-
-    const rec = { n: trainNo, c: s.code, t: type, s: abs };
+    const rec = scheduleRecord(s,trainNo,abs);
     // 日期偏移：只在基准日可靠时才写，否则留空表示"每天开"。
     // 抓不全还硬写 [0] 会让按日期筛选把整批车误删。
     if (daysReliable) rec.d = daysMap.get(trainNo) || allDays;
@@ -324,22 +321,12 @@ async function main() {
     else if (gMask.sampleDays.size === 7 && gMask.byCode.has(s.code)) rec.m = gMask.byCode.get(s.code);
     // 底稿里的 m 不继承：它可能是上一轮用几天样本算出来的，来源不可考，
     // 继承下来就会把错误一代代传下去。宁可这轮没有标注，也不能标错。
-    if (byCode.has(s.code)) {
-      dup++;
-      continue;
-    }
-    byCode.set(s.code, rec);
+    fresh.push(rec);
   }
 
-  for (const rec of byCode.values()) trains.push(rec);
-
-  // 底稿里这次没抓到原始文件的车次，原样保留，别让它们悄悄消失
-  let kept = 0;
-  for (const t of base.trains) {
-    if (byCode.has(t.c)) continue;
-    trains.push(t);
-    kept++;
-  }
+  // 每日索引也要应用到未重新抓取的时刻表和仅存在于底稿的车次。
+  const trains = consolidate(fresh,base.trains,indexByNo,
+    code => stations[code]?.name || code.replace(/^U:/, ''));
 
   // 车站与城市字典（只保留真正出现在时刻表里的车站）
   const used = new Set();
@@ -348,8 +335,10 @@ async function main() {
   const cities = {};
   for (const code of used) {
     const info = stations[code];
-    const name = info ? info.name : code.replace(/^U:/, '');
-    const city = (info && info.city) || cityOf[code] || name;
+    // 增量重建时仅有底稿的 U: 车站仍需保留原城市，避免把车站误当成城市。
+    const previous = base.stations?.[code];
+    const name = info?.name || previous?.[0] || code.replace(/^U:/, '');
+    const city = info?.city || cityOf[code] || previous?.[1] || name;
     st[code] = [name, city];
     (cities[city] ||= []).push(code);
   }
@@ -378,25 +367,40 @@ async function main() {
   }
 
   // 2026 车次编排改革期间，12306 会同时返回旧号（如 K1507）与新号（如 V1507），
-  // 两者经停与时刻完全一致。同一趟车只留一个号，优先新号。
+  // 两者经停与时刻完全一致。同一趟车只保留一张时刻表，旧号仍能查询。
   const PREF = { G: 6, D: 6, C: 6, S: 6, X: 6, Z: 5, V: 5, Y: 4, K: 3, T: 2, N: 1 };
   const seenSeq = new Map();
   let renamedDup = 0;
   for (const t of trains) {
-    const key = t.s.map((x) => x.join(':')).join('|');
+    // 开行日不同的列车可能恰好时刻相同，不合并。
+    const key = JSON.stringify([t.s,t.m,t.d]);
     const prev = seenSeq.get(key);
     if (!prev) { seenSeq.set(key, t); continue; }
     renamedDup++;
-    if ((PREF[t.t] || 0) > (PREF[prev.t] || 0)) seenSeq.set(key, t);
+    const keep=(PREF[t.t] || 0) > (PREF[prev.t] || 0) ? t : prev;
+    const other=keep===t ? prev : t;
+    keep.a=[...new Set([...(keep.a||[]),other.c,...(other.a||[])])];
+    seenSeq.set(key, keep);
   }
   if (renamedDup) {
     trains.length = 0;
     trains.push(...seenSeq.values());
-    console.log(`去重：${renamedDup} 趟存在新旧两个号，已各留一个`);
+    console.log(`去重：${renamedDup} 趟存在新旧两个号，已合并号码`);
   }
 
   trains.sort((a, b) => a.n.localeCompare(b.n));
 
+  const trainCodes=audit(trains);
+  // 新抓取结果可能很少。对仍有相同路线的列车，不允许悄悄丢掉已收录的号码。
+  const current=new Map(trains.map(t=>[t.n,t]));
+  const listed=new Set(trains.flatMap(t=>[t.c,...(t.a||[])]));
+  for (const old of base.trains) {
+    const now=current.get(old.n);
+    if (!now || now.s[0][0]!==old.s[0][0] || now.s.at(-1)[0]!==old.s.at(-1)[0]) continue;
+    const missing=[old.c,...(old.a||[])].filter(c=>!listed.has(c));
+    if (missing.length) throw Error('已有车次号丢失 '+old.n+' '+missing.join('/'));
+  }
+  console.log('车次号核查',trainCodes);
   const byType = {};
   for (const t of trains) byType[t.t] = (byType[t.t] || 0) + 1;
   const withM = trains.filter((t) => t.m).length;
@@ -503,6 +507,7 @@ async function main() {
       stationCount: Object.keys(st).length,
       cityCount: Object.keys(cities).length,
       byType,
+      trainCodes,
     },
     stations: st,
     cities,

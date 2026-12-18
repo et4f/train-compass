@@ -179,7 +179,9 @@
             city: otherCity,
             fromSt: st[stops[i][0]][0],
             toSt: st[stops[j][0]][0],
-            code: t.c,
+            code: t.bc?.[i] || t.c,
+            label: window.RS.boardingCode(t,i),
+            trainNo: t.n || t.c,
             type: t.t,
             fromCode: stops[i][0],
             toCode: stops[j][0],
@@ -192,7 +194,7 @@
           };
           const cur = byCity.get(otherCity);
           if (!cur) byCity.set(otherCity, [rec]);
-          else if (!cur.some((x) => x.code === rec.code)) cur.push(rec);
+          else if (!cur.some((x) => x.trainNo === rec.trainNo)) cur.push(rec);
         }
       }
     }
@@ -223,7 +225,7 @@
     const list = [...missed.values()];
     const show = list
       .slice(0, 3)
-      .map((t) => `<b>${esc(t.c)}</b> 周${names(t.m)}`)
+      .map((t) => `<b>${esc(window.RS.trainCodes(t).join('/'))}</b> 周${names(t.m)}`)
       .join(' · ');
     const more = list.length > 3 ? ` 等 ${list.length} 趟` : '';
     return `<div class="rhint">另有 ${list.length} 趟车只在本周其他日子开：${show}${more}。换出行日期可见。</div>`;
@@ -249,7 +251,7 @@
           .slice(0, 4)
           .map(
             (t) => `<div class="rtrain" data-train="${esc(t.code)}" title="点开看经停">
-              <span class="rc-code">${esc(t.code)}</span>
+              <span class="rc-code">${esc(t.label).split('/').join('/<wbr>')}</span>
               <span class="rc-time">${hhmm(t.dep)}</span>
               <span class="rc-arrow">→</span>
               <span class="rc-time">${hhmm(t.arr)}</span>

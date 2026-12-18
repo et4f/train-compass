@@ -28,7 +28,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="style.css?v=202612170045" />
+    <link rel="stylesheet" href="style.css?v=202612190039" />
   </head>
   <body>
     <div class="wrap">
@@ -280,6 +280,7 @@
           <div class="group-head"><span>说明</span></div>
           <div class="group-body tight">
             <div class="note"><b>怎么用</b>填始发地、目的地，再按需要收窄两个时间窗，留空即全天。城市名和车站名都能填——填「北京」会把北京、北京西、北京南、北京丰台一起找，填「北京站」只查北京站，填「北京南」或「北京南站」只查北京南站。也可以点输入框旁的「选择」：点城市表示全市，点「N 站」可勾选该市多个车站（站名之间用「、」分隔，例如「北京南、北京西」）。</div>
+            <div class="note"><b>车次号</b>同一趟车可能中途变号，输入任一已收录号码都能查经停。有区段资料时显示上车站的车次号，其余并列显示，具体以车票为准。</div>
             <div class="note"><b>换乘</b>按站算接续时间：有站内换乘通道的大枢纽至少留 10 分钟、一般站 12 分钟、一天不到 30 趟的小站 25 分钟；同城换站按两站直线距离估：进出站 20 分钟 + 2.5 分钟/公里，北京/上海/广州/深圳再加 5，下限 45 分钟；按距离估算的结果封顶 120 分钟，命中封顶的会标出。北京朝阳↔北京西（实测约 90 分钟）、广州白云↔广州南这类用实测值覆盖模型。等车超过 6 小时的不列。换乘站后面标着「余 N 分」＝实际等待减掉最少接续时间，≤5 分标「紧」；顶上的「保守 / 标准 / 赶时间」是在这套基础值上再加 15 / 0 / −5 分钟。换 1 次按车次组合去重，默认精选最多 14 条，点中转城市可看更多。换 2 / 3 次按发车时间匹配可行前程，每种最多推荐 60 条。查全市时不在该市中转，指定车站时允许在该市的其他站接续列车。推荐结果可能不全。异站时间为估计值，出行前请核实交通与开行情况。</div>
             <div class="note"><b>夜宿</b>发车在傍晚区间、到达在清晨区间、且跨过零点才算「在车上睡一晚」。夜宿指数＝发车时间 34% ＋ 抵达时间 40% ＋ 车上时长 26%。</div>
             <div class="note"><b>数据</b>来自 12306 公开时刻表，每天更新一次，为运行图计划时刻。覆盖高速（G）、动集（D）、城际（C）、市郊（S）、普速（Z/N/V）与旅游（Y）。</div>
@@ -304,6 +305,7 @@
           <button class="tm-x" type="button" data-close aria-label="关闭">✕</button>
         </div>
         <div class="tm-sub" id="tmRoute">—</div>
+        <div class="tm-codes" id="tmCodes" hidden></div>
         <ol class="tm-stops" id="tmStops"></ol>
         <div class="tm-foot">
           <span id="tmCount">—</span>
@@ -312,8 +314,8 @@
       </div>
     </div>
     <button class="totop" id="toTop" type="button" aria-label="回到顶部" hidden>↑</button>
-    <script src="search.js?v=202612170045"></script>
-    <script src="radar.js?v=202612170045"></script>
-    <script src="app.js?v=202612170045"></script>
+    <script src="search.js?v=202612190039"></script>
+    <script src="radar.js?v=202612190039"></script>
+    <script src="app.js?v=202612190039"></script>
   </body>
 </html>

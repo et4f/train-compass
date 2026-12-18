@@ -34,6 +34,8 @@ const mapUri = `data:image/png;base64,${mapPng}`;
 const safeJson = data.replace(/<\//g, '<\\/');
 
 let out = html
+  .replace('每天更新一次，为运行图计划时刻','离线快照仅供参考，未覆盖日期的开行请查 12306')
+  .replace('12306 公开时刻表 · 每日更新','12306 公开时刻表 · 离线快照')
   .replace('<b>声明</b>与 12306 无关联', '<b>声明</b>这是离线单文件版，时刻表已打包在文件里，不联网、不更新。与 12306 无关联')
   .replace('</head>', '<style>' + inlineFonts(css) + '</style>\n</head>')
   .replace('<body>', '<body class="offline">')

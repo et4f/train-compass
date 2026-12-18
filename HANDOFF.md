@@ -1,4 +1,4 @@
-# 车次罗盘 · 交接说明（2026-12-16）
+# 车次罗盘 · 交接说明（2026-12-19）
 
 > 给接手的人：先看 §7「注意事项」——里面每一条都是已经踩过一次的坑。
 > 面向用户的介绍在 `README.md`；这份文档只写维护方式、数据管线和**换乘算法**。
@@ -7,16 +7,16 @@
 
 | 项 | 值 |
 | --- | --- |
-| 本地目录 | `D:\dsh\车次罗盘\` |
+| 本地目录 | `D:\dsh\车次罗盘`。后续维护从这里开始，交付副本和旧试用目录仅供对照。 |
 | 线上 | https://et4f.github.io/train-compass/ |
 | 仓库 | `et4f/train-compass`：`main` 存源码，`gh-pages` 存发布产物（整树 force push） |
 | 当前 main / gh-pages | 以 `git log` / `git ls-remote` 为准（2026-12-16 写文档时 gh-pages 为 `e451fc8`） |
-| 数据集 | 13,059 趟 / 3,320 站 / 446 城；`generated 2026-12-16T09:49:48Z`；`baseDate 2026-12-19`；开行窗口 `12-15 ~ 12-19` |
-| 版本串 | `?v=202612162330`（`index.html` 里四处） |
+| 数据集 | 以 `data/app.json` 的 `meta` 为准。`trainCount` 统计列车，`trainCodes.codes` 统计可查询号码。 |
+| 版本串 | `?v=202612190039`。页面、Worker、搜索核同步更新。 |
 | 自动更新 | `.github/workflows/refresh.yml`，每天北京 06:00 / 18:00 / 23:30 三档 |
 | 维护范围 | 本项目是唯一维护目标；`et4f/night-train`（夜宿火车）已冻结，只保留静态站点与老链接，不要再往那边加功能 |
 
-数据每天变：README 里的「13015 趟 / 3314 站 / 443 城」是某天写死的，会漂；一切以 `data/app.json` 的 `meta` 为准。
+本地 `dist/` 存放现行离线版。`交付/` 内按日期保存发布副本和归档。`推广素材/` 内存放宣传视频和封面。后两者仅本地使用，不随站点发布。
 
 ## 2. 架构
 
@@ -61,20 +61,27 @@ index.html
 
 ## 3. 数据管线
 
+### 同车多号
+
+- `scripts/train-codes.mjs` 汇集每日索引、缓存及上次底稿。列车按 `n` 标识，主号为 `c`，其他号码存放在 `a`，从第 i 站出发的号码存放在 `bc[i]`。终点没有上车号码。
+- 只有首站号时，不推断其他站的编号。`data/section-codes.json` 保存已核对的发车站号码和来源，按完整站序匹配。未知区段并列显示。查询、夜宿和换乘使用同一套号码规则。
+- 已完成历史迁移。`scripts/restore-codes.mjs` 仅用于首次从未迁移的快照加本地历史索引恢复旧号码。日常更新走 01、02、03 和坐标复核，再运行车次号测试。保留 `data/app.json` 作为底稿。
+- 正式数据通过 `node scripts/test-codes.mjs --audit-only` 审计，生成 gzip 后执行 `node scripts/test-codes.mjs`。复核宁波至广州南、深圳北至广州南、D941 和 D944 深链以及车次自换乘。
+
 ### 3.1 `scripts/crawl/01-fetch-index.mjs`（抓车次索引）
 
 - 接口：`https://search.12306.cn/search/v1/train/search?keyword=<前缀>&date=<YYYYMMDD>`（CORS 开放）。
 - 单个查询最多返回 200 行 → 按前缀递归拆：`prefix` 满 200 行就递归 `prefix + 0..9`（`crawl(prefix, depth)`，深度上限见脚本）。
 - 前缀：默认 `['Z','N','V','Y','D','T','K','G','X','C','S']`；命令行 `node 01-fetch-index.mjs <YYYYMMDD> <PREFIX...>` 可只抓指定前缀。
 - 节流：`MIN_GAP = 550ms`；`403/429` 抛 `RATE`，退避后重试；限流时整段冷却 60s、网络错冷却 180s。
-- 产出：`data/index.json`（带 `trainNo/code/from/to/days`）、`data/index-base.json`（`baseDate/days/complete`）、`data/history/daily/<YYYY-MM-DD>.json`（当天抓到的车次号集合，保留 90 天，随源码提交）。
+- 产出：`data/index.json`（带 `trainNo/code/codes/from/to/days`）、`data/index-base.json`（`baseDate/days/complete`）、`data/history/daily/<YYYY-MM-DD>.json`（当天抓到的车次号集合，保留 90 天，随源码提交）。
 - 断点续传：已抓过的日期直接跳过；只有 `complete === true` 时 `days` 才被 `03-build` 采信。
 
 ### 3.2 `scripts/crawl/02-fetch-schedules.mjs`（抓经停时刻表）
 
 - 接口：`https://kyfw.12306.cn/otn/czxx/queryByTrainNo?...&train_no=...&from_station_telecode=...&to_station_telecode=...&depart_date=<DATE>`，先访问 `leftTicket/init` 拿 Cookie。
 - `DATE` 默认今天 +3 天（`process.argv[2]` 可覆盖）；`TYPE_FILTER` 第 3 个参数可按字头过滤。
-- 并发 `CONC` 默认 4；每个文件一份 `data/schedules/<date>/<trainNo>.json`（`{code, trainNo, stops:[{station,arr,dep}]}` 或 `{empty:true, date}`）。
+- 并发 `CONC` 默认 4；每个文件一份 `data/schedules/<trainNo>.json`（`{code, codes, trainNo, stops:[{station,arr,dep,code?}]}` 或 `{empty:true, date}`）。
 - 断点续传：已有文件跳过；空表只对抓它的那天有效，隔天会重试。
 - 网络失败：`RATE` 按线性退避，其余指数退避到 90s（`3000 × 2.5^i`，上限 90s）。
 - 职责：`01` 只负责「有哪些车」，`02` 负责每趟车的经停。
@@ -87,7 +94,7 @@ index.html
 4. 开行日：
    - 日期偏移 `d`：仅当 `index-base.json` 的 `complete === true` 时使用（目前通常为 false → 不写 `d`，按每天开处理）。
    - 开行星期 `m`：取 `data/history/daily` 最近 7 天，单日清单条数 ≥ 窗口最大值的 70% 才算采全；7 个星期几都覆盖才用，否则回退 `data/week/mask.json`；整周出现的车不写 `m`（缺省=每天）。底稿里继承的 `m` 不认。
-5. 去重：同一趟车存在新旧两个车次号（如 K1507 / V1507，经停时刻完全相同）时只留一个，按 `PREF` 优先级：G/D/C/S/X 6 > Z/V 5 > Y 4 > K 3 > T 2 > N 1。
+5. 先按内部编号合并同车多号，保留一张完整时刻表。对时刻及开行日均相同的新旧编号，按 `PREF` 选首选号，其余号码可查。
 6. 底稿兜底：本次没抓到原始文件的车次从上一版 `app.json` 原样保留，不让它们悄悄消失。
 7. 站/城字典只保留时刻表里用到的站；城市按站名长度排序（短名优先）。
 8. **生成换乘表 `xfer`**（见 §4）。
@@ -215,11 +222,11 @@ function minGapAt(arrCode, depCode) { return RS.gapFor(xferOpt(), arrCode, depCo
 
 1. 改 `data/transfer-rules.json`（`hubs` 名单、`pairs` 手工值、`cityModel` 参数）或 `data/station-geo.json`（补坐标）。
 2. `node scripts/crawl/03-build.mjs`（看日志里的「换乘表：按枢纽 N 站、按小站 N 站、同城距离 N 对、手工加码 N 对」）。
-3. `node scripts/build-gz.mjs`（**必须**，否则前端读旧 gz）。
+3. 先运行 `node scripts/geo-check.mjs` 复核站对，再运行 `node scripts/build-gz.mjs` 和 `node scripts/test-codes.mjs`。
 4. 本地验证（`node server.mjs 8813` + `PORT=8813 node scripts/regress.mjs`）；**改了阈值/模型就要 `PORT=8813 node scripts/regress.mjs --save` 重存基线**。
 5. 发布：`node scripts/build-standalone.mjs` → 更新 `?v=` → 组装 `.pub` → `node scripts/_api-push.mjs main ...` + `pages ...`。
 
-当前回归基线（`data/regress-baseline.json`）：上海→拉萨 tr=2 8 条 /最快 1841；北京→乌鲁木齐 tr=2 16 / 1341；西安→昆明 tr=2,3 92 / 608；上海→邯郸 tr=0,1,2,3 105 / 292；哈尔滨→昆明 tr=1,2 69 / 1253；乌鲁木齐→厦门 tr=1,2 22 / 1799。
+回归基线见 `data/regress-baseline.json`，运行 `node scripts/regress.mjs --worker --smoke` 比对六组路线和交互。
 
 ## 5. 前端要点
 
@@ -266,11 +273,11 @@ gh workflow run refresh.yml -R et4f/train-compass
 2. **`?v=` 一定要更新**（`index.html` 四处：style.css、search.js、radar.js、app.js）。不改用户会拿到缓存里的旧 JS。
 3. **文件是 CRLF**。用 Python 改文件要 `open(..., newline='')` 读再以 `newline='\r\n'` 写，否则整文件 diff 或旧的 `old` 字符串匹配不上。
 4. **改了换乘阈值/模型必须重存回归基线**（`PORT=8813 node scripts/regress.mjs --save`），否则下次回归一定报不一致。存之前先确认变化的 6 组是预期的。
-5. **每天数据在变，本地通常落后**。动手前先 `git -c http.sslBackend=openssl fetch origin && git reset --hard origin/main`（或至少 fetch 看 remote），推送前再确认 remote 没有新快照；冲突时以 remote 最新快照为底，别用旧 `app.json` 覆盖。
+5. 每次开发先确认工作区状态，执行 `git fetch origin`，在无分叉时使用 `git merge --ff-only origin/main`。不得用历史快照覆盖更新的每日数据，推送前再核对远端。
 6. **本机 git 的坑**：
    - schannel 可能报 `SEC_E_NO_CREDENTIALS` → 加 `-c http.sslBackend=openssl`（有时 warning 忽略后也能用）。
    - 凭据助手会覆盖 Authorization 头 → 用 `-c credential.helper= -c http.extraHeader="Authorization: Basic <b64>"` 这种一次性方式，或直接用 `scripts/_api-push.mjs`。
-   - `github.com:443` 会间歇性 `Recv failure: Connection was reset`。此时用 `_api-push.mjs`（走 `api.github.com`）；token 在 `D:\dsh\夜宿火车\.token.txt`（`ghp_…`，scope `repo`+`workflow`，`scripts/_api-push.mjs` 默认读它）——**绝不要把 token 写进任何被提交的文件**。
+   - 提交和发布使用当前仓库授权。不要输出凭据、写在远程地址中或加入提交。
    - `_api-push.mjs` 的 main 模式只更新列出的文件；没列的文件不会动。pages 模式用 `.pub` 整棵树 force 更新 gh-pages。
 7. **Pages 边缘缓存约 10 分钟**。推送后立刻访问可能还是旧的（本次踩过：gh-pages 上 blob 已更新、线上还返回旧 gz）。验证方法：用 GitHub API 取 `gh-pages` 树里 `data/app.json.gz` 的 blob sha 与本地 `git hash-object` 比对；或等 10 分钟再拉。Pages 的缓存键不含 query，加 `?cb=` 不一定绕得开。
 8. **12306 限流与断连是常态**：
@@ -278,7 +285,7 @@ gh workflow run refresh.yml -R et4f/train-compass
    - Runner 出口偶发 `fetch failed`：`01/02` 已有指数退避（3s→90s）；workflow 三档 cron + 随机等待 + 探活就是为此。若某天快照没更新，先看 Actions 日志，再决定是否手动 `gh workflow run`。
    - **不要一次只抓部分前缀就以为抓全**：`01` 会覆盖写 `index.json`，分批抓会互相覆盖；一次抓全或按需重抓要有计划。
 9. **开行星期 `m` 的来源是 `data/history/daily/`**（最近 7 天，单日低于窗口最大值 70% 的日子不使用）。某天没采到就别拿它当真；窗口不足 7 个星期几时回退 `data/week/mask.json`（2026-12-01 的完整采样）。历史文件随源码提交，**删了要等一周才能重采**。`daysReliable` 目前是 `false`（`index-base.json.complete !== true`），`d` 日期偏移不会写入，不要手改它会让日期筛选误杀车次。
-10. **`station-geo.json` 当前 3320 个站坐标齐全**（2026-12-17 用 OSM / 12306 相邻站距离补全了原先缺坐标 828 个与存疑 205 个）。缺坐标或存疑的站对不建模型，查表回退 `baseDiff = 60`；新增站名时要照同样方式补坐标，再重跑 `03-build` + `geo-check`，否则 `geo-audit` 会重新报 `missingStations/suspectStations`。
+10. 新增站点可能缺少有效坐标。检查 `data/geo-audit.json`，补充可靠站点坐标后重跑 `node scripts/geo-check.mjs`。未核实的站点保留缺失标记。
 11. **枢纽名单是人工整理的 177 个站名**（`transfer-rules.json.hubs`）。站名对不上会静默忽略；新增时要写时刻表里的正式站名（`stations.json` 的 `name`）。
 12. **没有官方「便捷换乘站」接口**：12306 App 里的换乘引导是页面不是数据；所以这是产品判断，调整档位/默认值前先跟项目负责人确认。默认缓冲是「标准」(0)，保守档才是交通上的安全值，不要擅自把默认改成 +15 或 −5。
 13. **Worker / 离线版**：`worker-deep.js` 必须被复制进 `.pub` 和 gh-pages（workflow 已包含）。离线 `dist/车次罗盘.html` 的数据是打包时快照，不会跟着线上更新；它靠 `body.offline` 跳过天气请求，别删那段判断。
@@ -290,13 +297,13 @@ gh workflow run refresh.yml -R et4f/train-compass
 
 ## 8. 已知问题 / 待办
 
-- 坐标已全部补齐（3320 站，0 缺坐标 / 0 存疑），页面已取消「余量需核实」提示；`geo-audit.json` 保留 `over500=5` 条超 500 km 的同城站对（不再隔离，靠 120 分封顶兜底）。
+- 12 月 18 日快照新增永州北，缺坐标，涉及 9 对同城站。严格的坐标完整性断言会报告这一项，当前状态见 `data/geo-audit.json`。
 - 同城距离模型 22,787 对中 14,871 对触到 120 分上限，页面按「估算余 N 分 + 120 分封顶」显示。
 - 换乘 2/3 次是标签式剪枝搜索，不保证全局最优；界面已与「换 1 次全枚举」分开标注。
 - 便民换乘站名单（177 个）靠人工维护，不是 12306 官方标识。
 - 票价是按里程与车种费的估算（误差约 ±30%），不是 12306 实价；不看余票、不是实时。
 - `data/history/daily` 有断档时开行星期可能暂缺（退化为每天开），需要等下一周补全。
-- README 里的数字（13015 趟 / 3314 站 / 443 城）是某天写死的，会漂；需要时改成「约」或按 `meta` 更新。
+- 同一列车有多个号码时，未知上车区段并列显示。当前人工核实的两组为 D941/D944 和 D942/D943。
 
 ## 9. 一分钟验证清单
 

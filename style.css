@@ -1879,3 +1879,28 @@ button.more { justify-self:center; align-self:center; }
 @media (max-width: 560px) {
   .chips.datechips { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+/* 同一趟车的区段编号。并列号码仅在斜杠后换行，给时刻留出空间。 */
+.tm-codes {
+  margin: 0 16px 10px;
+  padding: 8px 10px;
+  background: color-mix(in srgb,var(--tint) 9%,transparent);
+  border-radius: 9px;
+  color: var(--label-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.tm-stops .stop-code {
+  display: inline-block;
+  margin-left: 5px;
+  color: var(--tint);
+  font-size: 11px;
+  font-weight: 600;
+}
+.leg em, .rtrain .rc-code { white-space: normal; text-align: center; }
+.rtrain { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .leg em, .rtrain .rc-code { max-width: 44px; }
+  .tm-stops .stop-code { display: block; margin-left: 0; }
+  #tmTitle { font-size: 17px; }
+}

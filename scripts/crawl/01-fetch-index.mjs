@@ -1,8 +1,6 @@
 /**
- * 第一步：抓「车次索引」+「车站字典」——按未来 6 天各抓一遍
- *
- * 为什么抓 6 天：列车不是每天都开。周末线、隔日开行、高峰线都在变，
- * 只抓一天会把「明天不开」的车当成天天有。这里给每趟车记下它在哪几天开行。
+ * 第一步：采集车次索引和车站字典。同一内部编号保留所有同日同路线的车次号。
+ * 默认每轮采集一天，连续多天的开行信息由 history/daily 积累。
  *
  * 数据来源（12306 公开接口）：
  *   1) https://search.12306.cn/search/v1/train/search  车次前缀搜索（date 参数决定哪天）
@@ -10,13 +8,14 @@
  *
  * 输出：
  *   data/stations.json
- *   data/index.json  [ {code, trainNo, from, to, stops, days:[0,1,3...]} ]
- *                    days 是相对今天的偏移，0 = 今天，5 = 第 5 天
+ *   data/index.json  [ {code, codes, trainNo, from, to, stops, days:[0,1,3...]} ]
+ *                    days 是相对基准日的偏移，0 = 基准日
  *
  * 用法：node scripts/01-fetch-index.mjs [起始日期YYYYMMDD] [前缀…]
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { addIndexRow } from '../train-codes.mjs';
 
 const DATA = path.resolve(import.meta.dirname, '..', '..', 'data');
 const UA =
@@ -39,7 +38,7 @@ const BASE = (() => {
 const PREFIXES = process.argv.slice(3).length
   ? process.argv.slice(3)
   : ['Z', 'N', 'V', 'Y', 'D', 'T', 'K', 'G', 'X', 'C', 'S'];
-const DAYS = 1; // 只抓今天；未来日期的开行情况靠 daymask.json 逐日累积
+const DAYS = 1; // 每次只抓基准日
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let lastHit = 0;
@@ -95,16 +94,7 @@ async function searchPrefix(prefix, date) {
 async function crawlDay(date, bucket) {
   const crawl = async (prefix, depth = 0) => {
     const rows = await searchPrefix(prefix, date);
-    for (const r of rows) {
-      if (!r.train_no) continue;
-      bucket.set(r.train_no, {
-        code: r.station_train_code,
-        trainNo: r.train_no,
-        from: r.from_station,
-        to: r.to_station,
-        stops: Number(r.total_num) || 0,
-      });
-    }
+    for (const r of rows) addIndexRow(bucket,r);
     if (rows.length >= 200 && depth < 5) {
       for (let d = 0; d <= 9; d++) await crawl(prefix + d, depth + 1);
     }
@@ -173,7 +163,7 @@ async function main() {
       const b = JSON.parse(await fs.readFile(path.join(DATA, 'index-base.json'), 'utf8'));
       const idx = JSON.parse(await fs.readFile(path.join(DATA, 'index.json'), 'utf8'));
       const st = await fs.stat(path.join(DATA, 'history', 'daily', baseIso + '.json'));
-      if (b.baseDate === BASE && Array.isArray(idx) && idx.length > 500 && Date.now() - st.mtimeMs < 864e5) {
+      if (b.codeSchema === 1 && b.baseDate === BASE && Array.isArray(idx) && idx.length > 500 && Date.now() - st.mtimeMs < 864e5) {
         console.log('    今天（' + baseIso + '）的清单已落盘，跳过重复枚举；要强制重抓设 FORCE=1');
         return;
       }
@@ -194,7 +184,10 @@ async function main() {
     let added = 0;
     for (const [no, info] of bucket) {
       const cur = merged.get(no);
-      if (cur) cur.days.add(off);
+      if (cur) {
+        cur.days.add(off);
+        if (cur.from===info.from && cur.to===info.to) cur.codes=[...new Set([...cur.codes,...info.codes])];
+      }
       else {
         merged.set(no, { ...info, days: new Set([off]) });
         added++;
@@ -228,6 +221,7 @@ async function main() {
 
   const out = [...merged.values()].map((t) => ({
     code: t.code,
+    codes: t.codes || [t.code],
     trainNo: t.trainNo,
     from: t.from,
     to: t.to,
@@ -256,7 +250,7 @@ async function main() {
   const complete = false;
   await fs.writeFile(
     path.join(DATA, 'index-base.json'),
-    JSON.stringify({ baseDate: BASE, days: 3, complete })
+    JSON.stringify({ baseDate: BASE, days: DAYS, complete, codeSchema: 1 })
   );
   if (!complete) console.warn('    ! 有日期没抓全（被限流），本次不启用按日期筛选');
 

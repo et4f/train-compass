@@ -23,6 +23,7 @@ const state = {
 };
 
 let DATA = null;
+let trainMap = null;
 let ST = null;
 let CITY = null;
 let CIX = null; // 城市 → 经过该城的车次（打包成 车次下标<<8 | 停靠下标）
@@ -309,14 +310,14 @@ function* departures(place) {
 function findDirect(fromPlace, toPlace) {
   const out = [], seen = new Set();
   for (const {ti, si:i, t, dep, offset} of departures(fromPlace)) {
-    if (seen.has(ti)) continue;
+    if (seen.has(t.n || ti)) continue;
     for (let j=i+1; j<t.s.length; j++) {
       const [code, a] = t.s[j];
       if (!toPlace.codes.has(code) || a == null || !inRange(lm(a), ...state.arr)) continue;
       const arr = a + offset;
       if (arr <= dep) continue;
       out.push({t, i, j, dep, arr, dur:arr-dep});
-      seen.add(ti);
+      seen.add(t.n || ti);
       break;
     }
   }
@@ -363,7 +364,7 @@ function findTransfers(fromPlace, toPlace) {
         const e = events[i % events.length];
         const wait = e.clock - clock + (i >= events.length ? 1440 : 0);
         if (wait > MAX_WAIT) break;
-        if (e.ti === ti) continue;
+        if (window.RS.sameTrain(t1,DATA.trains[e.ti])) continue;
         const need = gapFor(xfer,arrCode,e.code,12,60);
         if (wait < need) continue;
         const t2 = DATA.trains[e.ti], dep2 = arr + wait;
@@ -449,6 +450,7 @@ async function boot() {
     d = await loadAppData();
   }
   DATA = d;
+  trainMap = null;
   ST = d.stations;
   CITY = d.cities;
 
@@ -1064,12 +1066,14 @@ function renderTrip(it) {
   }
 
   const label = it.k === 0 ? '直达' : `换 ${it.k} 次`;
-  const cars = legs.map((g) => g.train.c).join(' + ');
   const foot = cities.length ? `经 ${cities.join(' · ')}` : extra;
   // 每一段「箭头上是方向，箭头下车次号」，换乘站作为胶囊夹在两段之间
   let flow = `<span class="endpoint"><b>${hm(dep % 1440)}</b><span class="sn">${endName(legs[0].boardCode)}</span></span>`;
   legs.forEach((g, i) => {
-    flow += `<span class="leg" title="${g.train.c}"><i>→</i><em data-train="${g.train.c}">${g.train.c}</em></span>`;
+    const code = window.RS.boardingCode(g.train,g.si);
+    const names = window.RS.trainCodes(g.train).join('/');
+    const codeHTML = code.split('/').join('/<wbr>');
+    flow += `<span class="leg" title="${names}"><i>→</i><em data-train="${g.train.bc?.[g.si] || g.train.c}">${codeHTML}</em></span>`;
     if (i < hops.length) {
       const h = hops[i];
       // 余量 = 实际等待 − 该站最少接续时间；≤5 分标「紧」，让人自己判断追不追
@@ -1144,7 +1148,7 @@ function getDeepWorker() {
       const url = URL.createObjectURL(new Blob([window.__ROUTER_WORKER__], {type:'text/javascript'}));
       try { deepWorker = new Worker(url); } finally { URL.revokeObjectURL(url); }
     } else {
-      deepWorker = new Worker('worker-deep.js?v=20261216trial2');
+      deepWorker = new Worker('worker-deep.js?v=202612190039');
     }
     const instance=deepWorker;
     const failed = (reason) => {
@@ -1353,11 +1357,12 @@ function kickDeep(PA, PB, want2, want3, paintSum) {
 /* ---------- 车次详情 ---------- */
 const TYPE_FULL = { G: '高速动车组', D: '动集动车组', C: '城际动车组', S: '市郊列车', Z: '直达特快', T: '特快', K: '快速', N: '管内快速', V: '普速', Y: '旅游列车', X: '临时旅客' };
 
-let trainMap = null;
 function trainIndexOf() {
   if (!trainMap) {
     trainMap = new Map();
-    for (const t of DATA.trains) trainMap.set(String(t.c).toUpperCase(), t);
+    for (const t of DATA.trains) {
+      for (const c of window.RS.trainCodes(t)) trainMap.set(c.toUpperCase(), t);
+    }
   }
   return trainMap;
 }
@@ -1373,10 +1378,17 @@ function stopName(code) {
 function openTrain(raw) {
   const key = String(raw || '').trim().toUpperCase().replace(/\s+/g, '');
   if (!key) return false;
-  const t = trainIndexOf().get(key);
+  const keys = key.replaceAll('／','/').split('/');
+  const t = trainIndexOf().get(keys[0]);
+  if (keys.some(c=>!c || trainIndexOf().get(c)!==t)) return false;
   if (!t) return false;
   const modal = $('#trainModal');
-  $('#tmTitle').textContent = t.c;
+  $('#tmTitle').textContent = window.RS.trainCodes(t).join(' / ');
+  const note = $('#tmCodes');
+  note.hidden = !t.a?.length;
+  note.textContent = !t.a?.length ? '' : t.bc?.every(Boolean)
+    ? '途中变号，无需换车。站名下方为上车车次。'
+    : '同一趟车有多个号码。未标明的区段请以 12306 车票为准。';
   $('#tmType').textContent = TYPE_FULL[t.t] || t.t || '—';
   const first = t.s[0];
   const last = t.s[t.s.length - 1];
@@ -1393,13 +1405,14 @@ function openTrain(raw) {
       const stay = !isFirst && !isLast && dep > arr ? `<span class="stop">停 ${durText(dep - arr)}</span>` : '';
       return `<li${i === 0 || isLast ? ' class="here"' : ''}>
         <span class="n">${i + 1}</span>
-        <span class="s">${stopName(code)}</span>
+        <span class="s">${stopName(code)}${t.bc?.[i] ? `<small class="stop-code">${t.bc[i]}</small>` : ''}</span>
         <span class="t">${showArr}</span>
         <span class="t">${showDep}${stay ? ' ' + stay : ''}</span>
       </li>`;
     })
     .join('');
   modal.hidden = false;
+  $('#tmStops').scrollTop = 0;
   lastFocus = document.activeElement;
   document.body.style.overflow = 'hidden';
   // 焦点给面板本身，不要给关闭按钮：

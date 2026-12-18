@@ -1,0 +1,12 @@
+{
+  "5l0000D94102": {
+    "stations": ["AOH","HGH","NGH","TZH","IOQ","IZQ","ZSQ","ZHQ"],
+    "departures": ["D941","D941","D941","D941","D944","D941","D941"],
+    "source": "https://train.qunar.com/train/timetable/D941?date=2026-10-18"
+  },
+  "6e0000D9420Z": {
+    "stations": ["ZHQ","ZSQ","IZQ","IOQ","CBQ","XKS","NGH","HGH","AOH"],
+    "departures": ["D942","D942","D943","D942","D942","D942","D942","D942"],
+    "source": "https://train.qunar.com/train/timetable/D943?date=2026-11-13"
+  }
+}
