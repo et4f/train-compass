@@ -49,6 +49,12 @@ export function scheduleRecord(s, n, stops) {
 // 新时刻表优先，旧底稿只补缺。不同来源的同一趟车只保留一张完整时刻表。
 export function consolidate(fresh,base,index,stationName) {
   const groups=new Map(), owners=new Map(), out=[];
+  const incoming=new Map();
+  for (const t of fresh) {
+    if (!t.a?.length) continue;
+    if (!incoming.has(t.n)) incoming.set(t.n,new Set());
+    for (const c of t.a) incoming.get(t.n).add(c);
+  }
   const previous=new Map();
   for (const t of base) previous.set(t.n,previous.has(t.n)?null:t);
   for (const t of [...fresh,...base]) {
@@ -76,7 +82,7 @@ export function consolidate(fresh,base,index,stationName) {
     owners.set(t.c,t.n);
     out.push(t);
   }
-  const claims=new Map();
+  const claims=new Map(), indexed=new Map();
   const clean=s=>String(s||'').replace(/\s/g,'');
   for (const t of out) {
     const idx=index.get(t.n);
@@ -84,16 +90,42 @@ export function consolidate(fresh,base,index,stationName) {
     const names=codes(t);
     if (idx && clean(idx.from)===clean(stationName(t.s[0][0])) &&
         clean(idx.to)===clean(stationName(t.s.at(-1)[0])) &&
-        idx.codes?.some(c=>names.includes(c))) names.push(...idx.codes);
+        idx.codes?.some(c=>names.includes(c))) {
+      names.push(...idx.codes);
+      indexed.set(t.n,idx.codes);
+    }
     if (tag && sameRoute(t,tag.stations) && tag.departures.some(c=>names.includes(c))) {
       // 12306 常常只在首站给出号码，不能把这个号码顺延到每一个站。
       t.bc=tag.departures.map((v,i)=>t.bc?.[i]||v);
     }
     t.a=unique([...names,...(t.bc||[])]).filter(c=>c!==t.c && !owners.has(c));
-    for (const c of t.a) claims.set(c,claims.has(c)?null:t.n);
+    for (const c of t.a) {
+      if (!claims.has(c)) claims.set(c,[]);
+      claims.get(c).push(t);
+    }
+  }
+  // 旧快照已合并改号车，下一轮又会读到两份原始时刻表。别在去重前把共有别名删光。
+  const aliases=new Map();
+  for (const [c,list] of claims) {
+    const first=list[0];
+    if (list.length===1) { aliases.set(c,first); continue; }
+    // 与 03-build 去重保持一致。时刻和开行日都相同，号码最终只需保留一份。
+    const key=t=>JSON.stringify([t.s,t.m,t.d]);
+    const signature=key(first);
+    if (list.every(t=>key(t)===signature)) {
+      aliases.set(c,list.find(t=>t.bc?.includes(c)) || first);
+      continue;
+    }
+    // 改号后时刻或开行日可能分开。仅当站序相同且其他记录只从底稿继承该号，
+    // 才交给当期索引唯一确认的记录。异线、多个现行来源仍按冲突处理。
+    const live=list.filter(t=>indexed.get(t.n)?.includes(c));
+    if (live.length!==1) continue;
+    const route=live[0].s.map(st=>st[0]);
+    const inherited=t=>previous.get(t.n)?.a?.includes(c) && !incoming.get(t.n)?.has(c) && !t.bc?.includes(c);
+    if (list.every(t=>t===live[0] || (sameRoute(t,route) && inherited(t)))) aliases.set(c,live[0]);
   }
   for (const t of out) {
-    const names=[t.c,...t.a.filter(c=>claims.get(c)===t.n)];
+    const names=[t.c,...t.a.filter(c=>aliases.get(c)===t)];
     if (t.bc) t.bc=t.bc.map(c=>names.includes(c)?c:null);
     if (t.bc?.[0]) t.c=t.bc[0];
     t.t=t.c.replace(/\d/g,'')||'K';

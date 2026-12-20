@@ -68,6 +68,24 @@ assert.throws(()=>audit([cache,{...cache,n:'X'}]));
 assert.throws(()=>audit([{...cache,bc:['D940','D944']}]));
 console.log('通过 同日索引、历史缓存、底稿重建、未知区段、端点变更和冲突隔离');
 
+// 复现已合并的 T228 再次与 N228 同时进入增量构建，双方都带 N225。
+const oldT={n:'030000T22805',c:'T228',t:'T',a:['N228','N225'],s};
+const newN={n:'030000N22800',c:'N228',t:'N',s};
+const daily=new Map([[newN.n,{from:'甲',to:'丙',codes:['N228','N225']}]]);
+const rebuild=(arr,base=[oldT])=>consolidate(arr,base,daily,stationName);
+for(const arr of [[newN,oldT],[oldT,newN],[newN]]) {
+  const rows=rebuild(arr);
+  assert.equal(audit(rows).codes,3);
+  assert.equal(rows.filter(t=>t.a?.includes('N225')).length,1);
+}
+assert.equal(rebuild([{...newN,m:[1]},oldT]).some(t=>t.a?.includes('N225')),false);
+const split=rebuild([{...newN,m:[1]}]);
+assert.equal(split.length,2);
+assert.deepEqual(split.find(t=>t.n===newN.n).a,['N225']);
+assert.equal(rebuild([newN,{...oldT,s:[s[0],s[2]]}]).some(t=>t.a?.includes('N225')),false);
+assert.equal(rebuild([newN,{...newN,n:'X',c:'T1',a:['N225'],m:[1]}],[]).some(t=>t.a?.includes('N225')),false);
+console.log('通过 改号列车重复构建、开行日分离和异线冲突隔离');
+
 const synthetic={stations:{A:['甲','甲'],B:['乙','乙'],C:['丙','丙'],D:['丁','丁']},
   cities:{甲:['A'],乙:['B'],丙:['C'],丁:['D']},trains:[
     {...cache,s:s.slice(0,2)},
