@@ -1,16 +1,32 @@
 {
   "summary": {
-    "pairs": 22819,
+    "pairs": 22822,
     "manual": 15,
     "model": 22787,
     "missing": 17,
-    "suspect": 0,
+    "suspect": 3,
     "over500": 5,
     "modelAtCap": 14871,
     "missingStations": 2,
-    "suspectStations": 0
+    "suspectStations": 1
   },
   "stations": [
+    {
+      "code": "HPN",
+      "name": "华容东",
+      "city": "鄂州",
+      "center": 203.08119356264228,
+      "median": 199.03233399592446,
+      "neighbors": [
+        "KAN",
+        "GNN"
+      ],
+      "stops": 2,
+      "status": "suspect",
+      "reasons": [
+        "至少两个相邻区间速度异常"
+      ]
+    },
     {
       "code": "U:新丰镇",
       "name": "新丰镇",
