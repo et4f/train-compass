@@ -1,16 +1,29 @@
 {
   "summary": {
-    "pairs": 22811,
+    "pairs": 22819,
     "manual": 15,
     "model": 22787,
-    "missing": 9,
+    "missing": 17,
     "suspect": 0,
     "over500": 5,
     "modelAtCap": 14871,
-    "missingStations": 1,
+    "missingStations": 2,
     "suspectStations": 0
   },
   "stations": [
+    {
+      "code": "U:新丰镇",
+      "name": "新丰镇",
+      "city": "三门峡",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 1,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
     {
       "code": "U:永州北",
       "name": "永州北",
