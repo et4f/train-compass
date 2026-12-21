@@ -98,7 +98,13 @@ async function main() {
       t.departDate=new Date(dt).toISOString().slice(0,10);
     }
   }
-  const dates=new Map(index.map(t=>[t.trainNo,t.departDate]));
+  const byNo=new Map(index.map(t=>[t.trainNo,t]));
+  const changed=new Set();
+  const clean=s=>String(s||'').replace(/\s/g,'');
+  const matches=(row,stops)=>Array.isArray(stops) && stops.length>=2 &&
+    (!row.stops || row.stops===stops.length) &&
+    (!row.from || clean(row.from)===clean(stops[0].station)) &&
+    (!row.to || clean(row.to)===clean(stops.at(-1).station));
 
   // 断点续传：抓到过时刻表的直接跳过；抓回来是空表的过一天再重试——
   // 空表多半是「那天这趟车不开」，换个日期它就有时刻表了，永久跳过会漏车。
@@ -106,6 +112,9 @@ async function main() {
   const DAY = 864e5;
   for (const f of await fs.readdir(SCHED).catch(() => [])) {
     if (!f.endsWith('.json')) continue;
+    const no=f.slice(0,-5);
+    const row=byNo.get(no);
+    if (!row) continue;
     const full = path.join(SCHED, f);
     const st = await fs.stat(full).catch(() => null);
     if (!st) continue;
@@ -123,12 +132,21 @@ async function main() {
         }
       }
     }
+    // 整周重抓时复核已缓存的有效经停。不能用空响应或相互矛盾的索引覆盖旧表。
+    if (base.days===7 && !isEmpty) {
+      const schedule=JSON.parse(await fs.readFile(full,'utf8'));
+      if (!matches(row,schedule.stops)) {
+        changed.add(no);
+        continue;
+      }
+    }
     // 空表只对「抓到它的那个日期」有效：换一天再试一次，车可能就开了。
-    if (!isEmpty || emptyDate === dates.get(f.slice(0, -5)) || (emptyDate === null && Date.now() - st.mtimeMs < DAY)) done.add(f.slice(0, -5));
+    if (!isEmpty || emptyDate === row.departDate || (emptyDate === null && Date.now() - st.mtimeMs < DAY)) done.add(no);
   }
   const todo = index.filter((t) => !done.has(t.trainNo));
   console.log(`共 ${index.length} 趟，已完成 ${done.size}，待抓 ${todo.length}`);
 
+  if (base.days===7) console.log('周抓复核：',changed.size,'趟起终点或经停站数发生变化，重新查询');
   await initSession();
   let cursor = 0;
   let ok = 0;
@@ -141,7 +159,10 @@ async function main() {
       const task = { ...t, fromCode: nameToCode[t.from] || '', toCode: nameToCode[t.to] || '' };
       try {
         const data = await getTimetable(task);
-        if (data) {
+        if (changed.has(t.trainNo) && !matches(t,data?.stops)) {
+          console.warn('经停与索引不一致，保留原表', t.code, t.departDate);
+          fail++;
+        } else if (data) {
           await fs.writeFile(path.join(SCHED, t.trainNo + '.json'), JSON.stringify(data));
           ok++;
         } else {
