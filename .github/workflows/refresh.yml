@@ -110,7 +110,7 @@ jobs:
             data/index.json
             data/index-base.json
             data/schedules
-          key: sch-${{ steps.wk.outputs.w }}-${{ github.run_id }}
+          key: sch-${{ steps.wk.outputs.w }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             sch-${{ steps.wk.outputs.w }}-
             sch-

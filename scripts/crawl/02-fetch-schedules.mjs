@@ -92,6 +92,7 @@ async function main() {
   const base=JSON.parse(await fs.readFile(path.join(DATA,'index-base.json'),'utf8'));
   for (const t of index) {
     t.departDate=DATE;
+    if (process.argv[2] || base.days!==7) delete t.next;
     if (!process.argv[2] && base.days===7 && t.days?.length) {
       const b=base.baseDate;
       const dt=Date.UTC(+b.slice(0,4),+b.slice(4,6)-1,+b.slice(6,8)+t.days[0]);
@@ -132,13 +133,17 @@ async function main() {
         }
       }
     }
-    // 整周重抓时复核已缓存的有效经停。不能用空响应或相互矛盾的索引覆盖旧表。
-    if (base.days===7 && !isEmpty) {
+    // 增量也要复核命中的缓存，避免旧缓存覆盖刚更新的经停。
+    if (!isEmpty && (base.days===7 || row.stops)) {
       const schedule=JSON.parse(await fs.readFile(full,'utf8'));
-      if (!matches(row,schedule.stops)) {
+      if (!matches(row,schedule.stops) && !(row.next && matches({...row,...row.next},schedule.stops))) {
         changed.add(no);
         continue;
       }
+    }
+    if (isEmpty && row.next && emptyDate===row.departDate) {
+      Object.assign(row,row.next);
+      delete row.next;
     }
     // 空表只对「抓到它的那个日期」有效：换一天再试一次，车可能就开了。
     if (!isEmpty || emptyDate === row.departDate || (emptyDate === null && Date.now() - st.mtimeMs < DAY)) done.add(no);
@@ -146,7 +151,7 @@ async function main() {
   const todo = index.filter((t) => !done.has(t.trainNo));
   console.log(`共 ${index.length} 趟，已完成 ${done.size}，待抓 ${todo.length}`);
 
-  if (base.days===7) console.log('周抓复核：',changed.size,'趟起终点或经停站数发生变化，重新查询');
+  console.log('经停复核：',changed.size,'趟起终点或经停站数发生变化，重新查询');
   await initSession();
   let cursor = 0;
   let ok = 0;
@@ -158,15 +163,22 @@ async function main() {
       const t = todo[cursor++];
       const task = { ...t, fromCode: nameToCode[t.from] || '', toCode: nameToCode[t.to] || '' };
       try {
-        const data = await getTimetable(task);
-        if (changed.has(t.trainNo) && !matches(t,data?.stops)) {
-          console.warn('经停与索引不一致，保留原表', t.code, t.departDate);
+        let data = await getTimetable(task);
+        const recheck=changed.has(t.trainNo);
+        if (task.next && (!data || (recheck && !matches(task,data.stops)))) {
+          Object.assign(task,task.next);
+          await sleep(200);
+          data=await getTimetable(task);
+          if (matches(task,data?.stops)) console.log('换日核实',task.code,task.departDate);
+        }
+        if (recheck && !matches(task,data?.stops)) {
+          console.warn('经停与索引不一致，保留原表', task.code, task.departDate);
           fail++;
         } else if (data) {
           await fs.writeFile(path.join(SCHED, t.trainNo + '.json'), JSON.stringify(data));
           ok++;
         } else {
-          await fs.writeFile(path.join(SCHED, t.trainNo + '.json'), JSON.stringify({ empty: true, date: t.departDate, ...t }));
+          await fs.writeFile(path.join(SCHED, t.trainNo + '.json'), JSON.stringify({ empty: true, ...t, date: task.departDate }));
           empty++;
         }
       } catch (e) {

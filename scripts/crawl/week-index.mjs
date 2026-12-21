@@ -27,6 +27,8 @@ export function combine(dates, batches) {
       else {
         if (cur.from!==from || cur.to!==to) throw Error('同一编号起终点变化 '+n+' '+date);
         cur.days.push(i);
+        // 首个开行日可能处于调图过渡期，复核时用第二个实际开行日的日期和站数。
+        if (cur.days.length===2) cur.next={departDate:iso(date),stops:row.stops,code,codes};
         // 同一天有共同号码才补别名，不能把日期间的改号硬拼成一组。
         if (codes.some(c=>cur.codes.includes(c))) cur.codes=[...new Set([...cur.codes,...codes])];
       }

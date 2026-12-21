@@ -8,6 +8,12 @@ const days=dates.map((date,i)=>({date,rows:[1,3,6].includes(i)?[...rows,extra]:r
 const {index,daily}=combine(dates,days);
 assert.equal(index.length,8001);
 assert.deepEqual(index.at(-1).days,[1,3,6]);
+assert.equal(index.at(-1).next.departDate,'2027-01-01');
+const split=days.map(({date,rows},i)=>({date,rows:[{...rows[0],stops:i?24:22},...rows.slice(1)]}));
+const first=combine(dates,split).index[0];
+assert.equal(first.stops,22);
+assert.equal(first.next.stops,24);
+assert.equal(first.next.departDate,'2026-12-30');
 assert.deepEqual(index.at(-1).codes,extra.codes);
 assert.equal(daily.get('2026-12-29').includes('D'),false);
 assert.equal(daily.get('2026-12-30').includes('D'),true);
