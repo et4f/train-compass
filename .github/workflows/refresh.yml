@@ -9,7 +9,14 @@ on:
     - cron: '0 22 * * *'
     - cron: '0 10 * * *'
     - cron: '30 15 * * *'
+    # 周一北京时间 08:17，另行重抓本周七天。
+    - cron: '17 0 * * 1'
   workflow_dispatch:
+    inputs:
+      weekly:
+        description: 从北京时间今天起，重新采集连续七天
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -19,7 +26,58 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    if: github.event.schedule == '17 0 * * 1' || inputs.weekly == true
+    runs-on: ubuntu-latest
+    outputs:
+      dates: ${{ steps.week.outputs.dates }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/test-week.mjs
+      - id: week
+        run: echo "dates=$(node scripts/crawl/week-index.mjs --dates)" >> "$GITHUB_OUTPUT"
+
+  collect:
+    needs: plan
+    if: needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        date: ${{ fromJSON(needs.plan.outputs.dates) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 抓取当日全部字头
+        env:
+          WEEK_DIR: week-index
+          DAY: ${{ matrix.date }}
+        run: node scripts/crawl/01-fetch-index.mjs "$DAY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: day-${{ matrix.date }}
+          path: week-index/*.json
+          retention-days: 3
+          overwrite: true
+          if-no-files-found: error
+
   refresh:
+    needs: [plan, collect]
+    if: >-
+      always() && !cancelled() &&
+      ((needs.plan.result == 'skipped' && needs.collect.result == 'skipped') ||
+       (needs.plan.result == 'success' && needs.collect.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 240
 
@@ -28,13 +86,14 @@ jobs:
         with:
           # 抓取管线要读历史基线，浅克隆会让 git log / diff 失效
           fetch-depth: 0
+          ref: main
 
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
 
       - name: 随机等待（仅定时任务）
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' && needs.plan.result == 'skipped'
         run: |
           n=$((RANDOM % 1500))
           echo "等待 ${n} 秒"
@@ -65,7 +124,20 @@ jobs:
             [ "$code" = "200" ] || { echo "::error::12306 不可达"; exit 1; }
           done
 
+      - uses: actions/download-artifact@v4
+        if: needs.collect.result == 'success'
+        with:
+          pattern: day-*
+          merge-multiple: true
+          path: week-index
+      - name: 校验并汇总七天逐日清单
+        if: needs.collect.result == 'success'
+        env:
+          DATES: ${{ needs.plan.outputs.dates }}
+        run: node scripts/crawl/week-index.mjs week-index "$DATES"
+
       - name: 抓车次索引
+        if: needs.collect.result == 'skipped'
         run: node scripts/crawl/01-fetch-index.mjs
 
       - name: 抓经停时刻表

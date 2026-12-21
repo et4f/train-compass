@@ -13,7 +13,7 @@
 | 当前 main / gh-pages | 以 `git log` / `git ls-remote` 为准（2026-12-16 写文档时 gh-pages 为 `e451fc8`） |
 | 数据集 | 以 `data/app.json` 的 `meta` 为准。`trainCount` 统计列车，`trainCodes.codes` 统计可查询号码。 |
 | 版本串 | `?v=202612190039`。页面、Worker、搜索核同步更新。 |
-| 自动更新 | `.github/workflows/refresh.yml`，每天北京 06:00 / 18:00 / 23:30 三档 |
+| 自动更新 | `.github/workflows/refresh.yml`，每天北京 06:00 / 18:00 / 23:30 增量，周一 08:17 重抓七天 |
 | 维护范围 | 本项目是唯一维护目标；`et4f/night-train`（夜宿火车）已冻结，只保留静态站点与老链接，不要再往那边加功能 |
 
 本地 `dist/` 存放现行离线版。`交付/` 内按日期保存发布副本和归档。`推广素材/` 内存放宣传视频和封面。后两者仅本地使用，不随站点发布。
@@ -261,8 +261,10 @@ git push origin main
 node scripts/_api-push.mjs main "提交说明" app.js index.html data/app.json ...
 node scripts/_api-push.mjs pages "提交说明" .pub
 
-# 用 GitHub Actions 手动触发一次全量更新
+# 用 GitHub Actions 手动触发一次日常增量更新
 gh workflow run refresh.yml -R et4f/train-compass
+# 从北京时间今天起重抓连续七天（逐日采集，整批校验后发布）
+gh workflow run refresh.yml -R et4f/train-compass -f weekly=true
 ```
 
 `.pub` 目录的完整清单（缺 `worker-deep.js` 线上会退回主线程）：`index.html style.css app.js search.js radar.js worker-deep.js README.md LICENSE screenshot.png data/app.json data/app.json.gz dist/*.zip assets/china-standard-map.png assets/fonts/*.woff2 .nojekyll`。
@@ -284,7 +286,7 @@ gh workflow run refresh.yml -R et4f/train-compass
    - `search.12306.cn`：`RATE 403/429`，本地 IP 烧穿后全部前缀都 403，冷却一轮（约 10 分钟）后恢复。`01` 有 60s/180s 冷却与退避，别在本地连续硬刷全量。
    - Runner 出口偶发 `fetch failed`：`01/02` 已有指数退避（3s→90s）；workflow 三档 cron + 随机等待 + 探活就是为此。若某天快照没更新，先看 Actions 日志，再决定是否手动 `gh workflow run`。
    - **不要一次只抓部分前缀就以为抓全**：`01` 会覆盖写 `index.json`，分批抓会互相覆盖；一次抓全或按需重抓要有计划。
-9. **开行星期 `m` 的来源是 `data/history/daily/`**（最近 7 天，单日低于窗口最大值 70% 的日子不使用）。某天没采到就别拿它当真；窗口不足 7 个星期几时回退 `data/week/mask.json`（2026-12-01 的完整采样）。历史文件随源码提交，**删了要等一周才能重采**。`daysReliable` 目前是 `false`（`index-base.json.complete !== true`），`d` 日期偏移不会写入，不要手改它会让日期筛选误杀车次。
+9. **开行星期 `m` 的来源是 `data/history/daily/`**（最近 7 天，单日低于窗口最大值 70% 的日子不使用）。滚动窗口断档先用 data/history/weekly.json 记录的完整一周。无可用整周时回退 `data/week/mask.json`（2026-12-01 的完整采样）。历史文件随源码提交。仅能重采查询接口仍提供的日期。`daysReliable` 目前是 `false`（`index-base.json.complete !== true`），`d` 日期偏移不会写入，不要手改它会让日期筛选误杀车次。
 10. 新增站点可能缺少有效坐标。检查 `data/geo-audit.json`，补充可靠站点坐标后重跑 `node scripts/geo-check.mjs`。未核实的站点保留缺失标记。
 11. **枢纽名单是人工整理的 177 个站名**（`transfer-rules.json.hubs`）。站名对不上会静默忽略；新增时要写时刻表里的正式站名（`stations.json` 的 `name`）。
 12. **没有官方「便捷换乘站」接口**：12306 App 里的换乘引导是页面不是数据；所以这是产品判断，调整档位/默认值前先跟项目负责人确认。默认缓冲是「标准」(0)，保守档才是交通上的安全值，不要擅自把默认改成 +15 或 −5。
@@ -302,7 +304,7 @@ gh workflow run refresh.yml -R et4f/train-compass
 - 换乘 2/3 次是标签式剪枝搜索，不保证全局最优；界面已与「换 1 次全枚举」分开标注。
 - 便民换乘站名单（177 个）靠人工维护，不是 12306 官方标识。
 - 票价是按里程与车种费的估算（误差约 ±30%），不是 12306 实价；不看余票、不是实时。
-- `data/history/daily` 有断档时开行星期可能暂缺（退化为每天开），需要等下一周补全。
+- `data/history/daily` 有断档时开行星期可能暂缺（退化为每天开），可手动重抓今天起连续七天。
 - 同一列车有多个号码时，未知上车区段并列显示。当前人工核实的两组为 D941/D944 和 D942/D943。
 
 ## 9. 一分钟验证清单

@@ -38,11 +38,12 @@ const BASE = (() => {
 const PREFIXES = process.argv.slice(3).length
   ? process.argv.slice(3)
   : ['Z', 'N', 'V', 'Y', 'D', 'T', 'K', 'G', 'X', 'C', 'S'];
-const DAYS = 1; // 每次只抓基准日
+const DAYS = 1; // 每个任务抓一天，周抓由 week-index.mjs 汇总 7 份结果
+const WEEK_DIR = process.env.WEEK_DIR;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let lastHit = 0;
-const MIN_GAP = 550;
+const MIN_GAP = WEEK_DIR ? 1100 : 550;
 
 function dateStr(offset) {
   const d = new Date(
@@ -71,6 +72,13 @@ async function getJSON(url) {
       return await r.json();
     } catch (e) {
       if (i === 5) throw e;
+      if (WEEK_DIR && /RATE/.test(e.message)) {
+        // 周抓从当前关键词续跑，不重复请求已经成功的分支。
+        const minutes = Math.min(10 * (i + 1), 30);
+        console.warn('周抓限流，暂停 ' + minutes + ' 分钟');
+        await sleep(minutes * 60000);
+        continue;
+      }
       // 限流（RATE 403/429）：请求节奏问题，短退避即可。
       // 其余（fetch failed 断连 / 超时 / HTTP 5xx）：网络层故障，通常是
       // 分钟级事件，500ms 急速重试只会全撞墙——指数退避到 90 秒。
@@ -87,11 +95,14 @@ async function searchPrefix(prefix, date) {
       encodeURIComponent(prefix) +
       `&date=${date}&from_station=&to_station=`
   );
-  return Array.isArray(j.data) ? j.data : [];
+  if (!Array.isArray(j.data) || j.status === false || j.data.some(r=>r.date && r.date!==date))
+    throw Error('车次索引无效 '+date+' '+prefix);
+  return j.data;
 }
 
 /** 某一天的车次集合：trainNo -> 基本信息 */
 async function crawlDay(date, bucket) {
+  let failed = false;
   const crawl = async (prefix, depth = 0) => {
     const rows = await searchPrefix(prefix, date);
     for (const r of rows) addIndexRow(bucket,r);
@@ -103,7 +114,9 @@ async function crawlDay(date, bucket) {
     if (t === '__skipstations') continue;
     try {
       await crawl(t);
+      if (WEEK_DIR) console.log(date, t, '累计', bucket.size);
     } catch (e) {
+      if (WEEK_DIR && /RATE/.test(e.message)) throw e;
       // 撞上限流冷却 60 秒；网络层断连（fetch failed）冷却 180 秒——
       // Runner 出口断连是分钟级事件，60 秒往往不够，冷却完还是死循环。
       const cool = /RATE/.test(e.message) ? 60000 : 180000;
@@ -112,11 +125,13 @@ async function crawlDay(date, bucket) {
       try {
         await crawl(t);
       } catch (e2) {
+        if (WEEK_DIR) throw e2;
+        failed = true;
         console.warn(`    ! ${date} ${t} 重试仍失败：${e2.message}，跳过`);
       }
     }
   }
-  return bucket;
+  return !failed;
 }
 
 async function main() {
@@ -158,12 +173,12 @@ async function main() {
   // 同一天只枚举一次：三档 cron 里后两档若发现今天的清单已经落盘，直接复用。
   // 12306 的搜索接口要按字头递归枚举，一轮上千次请求，重复跑纯属浪费。
   const baseIso = BASE.slice(0, 4) + '-' + BASE.slice(4, 6) + '-' + BASE.slice(6, 8);
-  if (process.env.FORCE !== '1') {
+  if (!WEEK_DIR && process.env.FORCE !== '1') {
     try {
       const b = JSON.parse(await fs.readFile(path.join(DATA, 'index-base.json'), 'utf8'));
       const idx = JSON.parse(await fs.readFile(path.join(DATA, 'index.json'), 'utf8'));
       const st = await fs.stat(path.join(DATA, 'history', 'daily', baseIso + '.json'));
-      if (b.codeSchema === 1 && b.baseDate === BASE && Array.isArray(idx) && idx.length > 500 && Date.now() - st.mtimeMs < 864e5) {
+      if (b.codeSchema === 1 && b.days === 1 && b.baseDate === BASE && Array.isArray(idx) && idx.length > 500 && Date.now() - st.mtimeMs < 864e5) {
         console.log('    今天（' + baseIso + '）的清单已落盘，跳过重复枚举；要强制重抓设 FORCE=1');
         return;
       }
@@ -174,12 +189,12 @@ async function main() {
 
   console.log(`[2/2] 车次索引（${DAYS} 天：${dateStr(0)} ~ ${dateStr(DAYS - 1)}）…`);
   const merged = new Map(); // trainNo -> {..., days:Set}
-  const dayCounts = [];
+  let allPrefixes = true;
 
   for (let off = 0; off < DAYS; off++) {
     const date = dateStr(off);
     const bucket = new Map();
-    await crawlDay(date, bucket);
+    allPrefixes = await crawlDay(date, bucket) && allPrefixes;
 
     let added = 0;
     for (const [no, info] of bucket) {
@@ -228,6 +243,14 @@ async function main() {
     stops: t.stops,
     days: [...t.days].sort((a, b) => a - b),
   }));
+  if (out.length < 500) throw new Error('车次索引过少，可能被限流，放弃本次更新');
+  if (WEEK_DIR) {
+    if (process.argv.length > 3 || out.length < 8000) throw Error('周抓必须完整采集所有字头且不少于 8000 趟 '+BASE);
+    await fs.mkdir(WEEK_DIR,{recursive:true});
+    await fs.writeFile(path.join(WEEK_DIR,BASE+'.json'),JSON.stringify({date:BASE,rows:out}));
+    console.log('周抓完成',BASE,out.length);
+    return;
+  }
   await fs.writeFile(path.join(DATA, 'index.json'), JSON.stringify(out));
   // 每天落一份「这一天开行了哪些车」，存进 data/history/daily/<日期>.json。
   // 构建时取最近 7 天滚动，就得到每趟车的开行星期；保留 90 天便于回溯。
@@ -235,14 +258,25 @@ async function main() {
     const histDir = path.join(DATA, 'history', 'daily');
     await fs.mkdir(histDir, { recursive: true });
     const iso = BASE.slice(0, 4) + '-' + BASE.slice(4, 6) + '-' + BASE.slice(6, 8);
-    await fs.writeFile(path.join(histDir, iso + '.json'), JSON.stringify(out.map((t) => t.trainNo)));
+    const target = path.join(histDir, iso + '.json');
+    const before = await fs.readFile(target,'utf8').then(JSON.parse).catch(e=>{
+      if (e.code==='ENOENT') return [];
+      throw e;
+    });
+    const weekly = await fs.readFile(path.join(DATA,'history','weekly.json'),'utf8')
+      .then(JSON.parse).catch(e=>{if(e.code==='ENOENT') return []; throw e;});
+    if ((before.length || weekly.length) && (!allPrefixes || out.length < Math.max(8000,before.length * 0.7))) {
+      console.warn('    增量不完整，保留原有清单',iso,before.length);
+    } else {
+      await fs.writeFile(target, JSON.stringify(out.map(t=>t.trainNo)));
+      console.log('    已保存开行清单',iso,out.length);
+    }
     const keepDays = 90;
     const old = (await fs.readdir(histDir))
       .filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
       .sort()
       .slice(0, -keepDays);
     for (const f of old) await fs.unlink(path.join(histDir, f));
-    console.log('    已保存 ' + iso + ' 的开行清单（历史 ' + (await fs.readdir(histDir)).length + ' 天）');
   } catch (e) {
     console.warn('    ! 保存开行清单失败：' + e.message);
   }
@@ -252,12 +286,11 @@ async function main() {
     path.join(DATA, 'index-base.json'),
     JSON.stringify({ baseDate: BASE, days: DAYS, complete, codeSchema: 1 })
   );
-  if (!complete) console.warn('    ! 有日期没抓全（被限流），本次不启用按日期筛选');
+  if (!allPrefixes) console.warn('    ! 有字头没抓全，本次不启用按日期筛选');
 
   const onlyOneDay = out.filter((t) => t.days.length === 1).length;
   const notEveryDay = out.filter((t) => t.days.length < DAYS).length;
   console.log(`完成：${out.length} 趟；不是每天开行的 ${notEveryDay} 趟（只在 1 天开行的 ${onlyOneDay} 趟）`);
-  if (out.length < 500) throw new Error('车次索引过少，可能被限流，放弃本次更新');
 }
 
 main().catch((e) => {

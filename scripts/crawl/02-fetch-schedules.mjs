@@ -43,7 +43,7 @@ async function getTimetable(train) {
     '&to_station_telecode=' +
     (train.toCode || '') +
     '&depart_date=' +
-    DATE;
+    train.departDate;
   let backoff = 2000;
   for (let i = 0; i < 6; i++) {
     try {
@@ -68,7 +68,7 @@ async function getTimetable(train) {
         arr: s.arrive_time === '----' ? null : s.arrive_time,
         dep: s.start_time === '----' ? null : s.start_time,
       }));
-      return stops.length ? { code: train.code, codes: train.codes || [train.code], trainNo: train.trainNo, stops, date: DATE } : null;
+      return stops.length ? { code: train.code, codes: train.codes || [train.code], trainNo: train.trainNo, stops, date: train.departDate } : null;
     } catch (e) {
       if (i === 5) throw e;
       // 网络层失败（fetch failed/超时/5xx）指数退避到 90 秒，500/800ms 急速重试撞不上恢复的出口
@@ -87,6 +87,18 @@ async function main() {
 
   let index = JSON.parse(await fs.readFile(path.join(DATA, 'index.json'), 'utf8'));
   if (TYPE_FILTER) index = index.filter((t) => TYPE_FILTER.includes(t.code[0].toUpperCase()));
+
+  // 整周并集中的列车不一定在同一天开。用各自实际出现的第一天查经停。
+  const base=JSON.parse(await fs.readFile(path.join(DATA,'index-base.json'),'utf8'));
+  for (const t of index) {
+    t.departDate=DATE;
+    if (!process.argv[2] && base.days===7 && t.days?.length) {
+      const b=base.baseDate;
+      const dt=Date.UTC(+b.slice(0,4),+b.slice(4,6)-1,+b.slice(6,8)+t.days[0]);
+      t.departDate=new Date(dt).toISOString().slice(0,10);
+    }
+  }
+  const dates=new Map(index.map(t=>[t.trainNo,t.departDate]));
 
   // 断点续传：抓到过时刻表的直接跳过；抓回来是空表的过一天再重试——
   // 空表多半是「那天这趟车不开」，换个日期它就有时刻表了，永久跳过会漏车。
@@ -112,7 +124,7 @@ async function main() {
       }
     }
     // 空表只对「抓到它的那个日期」有效：换一天再试一次，车可能就开了。
-    if (!isEmpty || emptyDate === DATE || (emptyDate === null && Date.now() - st.mtimeMs < DAY)) done.add(f.slice(0, -5));
+    if (!isEmpty || emptyDate === dates.get(f.slice(0, -5)) || (emptyDate === null && Date.now() - st.mtimeMs < DAY)) done.add(f.slice(0, -5));
   }
   const todo = index.filter((t) => !done.has(t.trainNo));
   console.log(`共 ${index.length} 趟，已完成 ${done.size}，待抓 ${todo.length}`);
@@ -133,7 +145,7 @@ async function main() {
           await fs.writeFile(path.join(SCHED, t.trainNo + '.json'), JSON.stringify(data));
           ok++;
         } else {
-          await fs.writeFile(path.join(SCHED, t.trainNo + '.json'), JSON.stringify({ empty: true, date: DATE, ...t }));
+          await fs.writeFile(path.join(SCHED, t.trainNo + '.json'), JSON.stringify({ empty: true, date: t.departDate, ...t }));
           empty++;
         }
       } catch (e) {

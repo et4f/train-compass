@@ -169,7 +169,13 @@ async function loadWeekMask() {
   const recent = [...lists.keys()].sort().slice(-7);
   const counts = recent.map((iso) => lists.get(iso).length);
   const max = Math.max(0, ...counts);
-  const trusted = recent.filter((iso, i) => max > 0 && counts[i] >= max * 0.7);
+  let trusted = recent.filter((iso, i) => max > 0 && counts[i] >= max * 0.7);
+  // 下一周还没抓齐时，优先保留最近一次整抓的连续七天，不能拼跨周的星期。
+  const weekly = await fs.readFile(path.join(DATA,'history','weekly.json'),'utf8')
+    .then(JSON.parse).catch(e=>{if(e.code==='ENOENT') return []; throw e;});
+  const consecutive = dates => dates.length===7 && dates.every((iso,i)=>
+    lists.has(iso) && Date.parse(iso)-Date.parse(dates[0])===i*86400000);
+  if (!consecutive(trusted) && consecutive(weekly)) trusted=weekly;
   const dates = trusted;
 
   for (const iso of trusted) {
@@ -324,6 +330,13 @@ async function main() {
     fresh.push(rec);
   }
 
+  // 没有可用经停缓存的列车也按本次实际观测到的开行星期更新。
+  if (week.sampleDays.size===7) for (const t of base.trains) {
+    const wd=weekMask.get(t.n);
+    if (!wd?.size) continue;
+    if (wd.size===7) delete t.m;
+    else t.m=[...wd].sort((a,b)=>a-b);
+  }
   // 每日索引也要应用到未重新抓取的时刻表和仅存在于底稿的车次。
   const trains = consolidate(fresh,base.trains,indexByNo,
     code => stations[code]?.name || code.replace(/^U:/, ''));

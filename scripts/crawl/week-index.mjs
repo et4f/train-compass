@@ -1,0 +1,63 @@
+// 周抓按北京时间确定一次日期，跨午夜、重试均沿用这一批的日期。
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+const DATA = path.resolve(import.meta.dirname, '../../data');
+const day = 86400000;
+export const weekDates = (start=Date.now()+8*3600000) =>
+  Array.from({length:7},(_,i)=>new Date(start+i*day).toISOString().slice(0,10).replaceAll('-',''));
+const iso = d=>d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6);
+
+export function combine(dates, batches) {
+  if (dates.length!==7 || batches.length!==7 || !dates.every(d=>/^\d{8}$/.test(d)) ||
+      weekDates(Date.parse(iso(dates[0]))).some((d,i)=>d!==dates[i])) throw Error('需要连续七天');
+  const merged = new Map(), daily = new Map();
+  const min = Math.max(8000, ...batches.map(b=>b.rows.length*0.7));
+  for (const [i,{date,rows}] of batches.entries()) {
+    if (date!==dates[i] || !Array.isArray(rows) || rows.length<min)
+      throw Error('周抓日期或数量异常 '+date+' '+rows.length);
+    const ids = new Set();
+    for (const row of rows) {
+      const {trainNo:n,code,codes,from,to}=row;
+      if (!n || ids.has(n) || !code || !Array.isArray(codes) || !codes.includes(code))
+        throw Error('每日索引重复或损坏 '+date+' '+n);
+      ids.add(n);
+      const cur=merged.get(n);
+      if (!cur) merged.set(n,{...row,days:[i]});
+      else {
+        if (cur.from!==from || cur.to!==to) throw Error('同一编号起终点变化 '+n+' '+date);
+        cur.days.push(i);
+        // 同一天有共同号码才补别名，不能把日期间的改号硬拼成一组。
+        if (codes.some(c=>cur.codes.includes(c))) cur.codes=[...new Set([...cur.codes,...codes])];
+      }
+    }
+    daily.set(iso(date),[...ids]);
+  }
+  return {daily,index:[...merged.values()]};
+}
+
+async function save(folder,dates) {
+  const batches=await Promise.all(dates.map(async d=>{
+    if (!/^\d{8}$/.test(d)) throw Error('日期非法');
+    return JSON.parse(await fs.readFile(path.join(folder,d+'.json'),'utf8'));
+  }));
+  const {daily,index}=combine(dates,batches);
+  const history=path.join(DATA,'history','daily');
+  await fs.mkdir(history,{recursive:true});
+  for (const [d,ids] of daily) {
+    await fs.writeFile(path.join(history,d+'.json'),JSON.stringify(ids));
+    console.log(d,ids.length,'趟');
+  }
+  // 留下已通过整批校验的日期，后续不完整的日采样不能替换整周星期依据。
+  await fs.writeFile(path.join(DATA,'history','weekly.json'),JSON.stringify([...daily.keys()]));
+  await fs.writeFile(path.join(DATA,'index.json'),JSON.stringify(index));
+  // 周采样可用于星期；不把公开搜索结果当成完整的逐日售票数据。
+  await fs.writeFile(path.join(DATA,'index-base.json'),JSON.stringify({
+    baseDate:dates[0],days:7,complete:false,codeSchema:1
+  }));
+  console.log('七天共',index.length,'趟，非每日',index.filter(t=>t.days.length<7).length,'趟');
+}
+if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
+  if (process.argv[2]==='--dates') console.log(JSON.stringify(weekDates()));
+  else await save(process.argv[2],JSON.parse(process.argv[3]));
+}
