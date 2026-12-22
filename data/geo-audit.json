@@ -1,12 +1,12 @@
 {
   "summary": {
-    "pairs": 22822,
+    "pairs": 22833,
     "manual": 15,
-    "model": 22787,
+    "model": 22798,
     "missing": 17,
     "suspect": 3,
     "over500": 5,
-    "modelAtCap": 14871,
+    "modelAtCap": 14879,
     "missingStations": 2,
     "suspectStations": 1
   },
