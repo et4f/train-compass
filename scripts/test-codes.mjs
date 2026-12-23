@@ -18,10 +18,19 @@ const load=new Function('window','data',read('app.js').split('boot().catch')[0]+
   DATA=data; ST=data.stations; CITY=data.cities;
   CIX=buildCityIndex(DATA.trains); buildPlaces();
   state.types=new Set(DATA.trains.map(t=>t.t));
-  return {state,lookup:trainIndexOf(),one:(a,b)=>findTransfers(resolvePlace(a),resolvePlace(b)),
+  return {state,snapshotInfo,lookup:trainIndexOf(),one:(a,b)=>findTransfers(resolvePlace(a),resolvePlace(b)),
     direct:(a,b)=>findDirect(resolvePlace(a),resolvePlace(b)),renderTrip};
 `);
 const ui=load({RS},data);
+const snapshot={generated:'2026-12-26T18:03:40Z',window:{from:'2026-12-21',to:'2026-12-27'}};
+const lastDay=ui.snapshotInfo(snapshot,Date.parse('2026-12-27T15:59:59Z'));
+assert.equal(lastDay.short,'12/27 02:03');
+assert.equal(lastDay.range,'12/21–12/27');
+assert.equal(lastDay.warning,'');
+assert.match(ui.snapshotInfo(snapshot,Date.parse('2026-12-27T16:00:00Z')).warning,/截至/);
+assert.equal(ui.snapshotInfo({},0).short,'');
+assert.equal(ui.snapshotInfo({window:{from:'2026-12-28',to:'2027-01-03'}},Date.parse('2027-01-01')).range,'2026/12/28–01/03');
+console.log('通过 更新时间、北京时间跨日、过期提醒与跨年样本');
 assert.equal(ui.lookup.size,stats.codes);
 for(const t of data.trains)for(const c of RS.trainCodes(t))assert.equal(ui.lookup.get(c),t);
 const train=ui.lookup.get('D941');

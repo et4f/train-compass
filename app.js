@@ -1,13 +1,105 @@
 /* 车次罗盘 —— 按「始发地 / 目的地 / 出发时间窗 / 到达时间窗」筛直达车次 */
 
-const TYPE_NAME = {
-  X: '高速', G: '高速', T: '特快', K: '快速',
-  D: '动集', C: '城际', S: '市郊',
-  Z: '直达', N: '管内', V: '普速', Y: '旅游',
-  L: '临时',
+// 新规解释只作出行提示。保留的旧号与调图后的新号可能共用字母。
+const PREFIX = {
+  G: ['高铁', '高速动车组', '350'],
+  T: ['看日期', '高速动车组', '300'],
+  K: ['看日期', '高速动车组', '200–250'],
+  X: ['高速', '更高速度等级预留', '350 以上'],
+  D: ['动车', '动力集中动车组', '≤200'],
+  C: ['城际', '城际动车组', '≤200'],
+  S: ['市郊', '市郊（域）列车', '≤160'],
+  Z: ['普速', '普速 · 快速旅客列车', '160'],
+  N: ['普速', '普速 · 快速旅客列车', '140'],
+  V: ['普速', '普速 · 快车或慢车', '120'],
+  Y: ['旅游', '普速旅游列车', ''],
 };
-const ORDER = ['X', 'G', 'T', 'K', 'D', 'C', 'S', 'Z', 'N', 'V', 'Y'];
+const ORDER = ['G','T','K','X','D','C','S','Z','N','V','Y'];
+const guideGroups = [['高速旅客列车','GTKX'],['动车、城际与市郊','DCS'],['普速与旅游','ZNVY']];
+function prefixName(t) {
+  if (t==='T' || t==='K') return t+' 字头 · 注意改号';
+  if (t==='D') return '动车组';
+  return PREFIX[t]?.[1] || t;
+}
+function openGuide(letter) {
+  const dialog=$('#prefixGuide');
+  const selected=Object.hasOwn(PREFIX,letter) ? letter : '';
+  $('#guideTitle').textContent=selected ? selected+' 字头怎么看？' : '看懂车次字头';
+  const row=t=>{
+    const [,name,speed]=PREFIX[t];
+    return `<div class="prefix-row${selected===t?' current':''}"><b>${t}</b><span>${name}</span><small>${speed}</small></div>`;
+  };
+  $('#guideRows').innerHTML=guideGroups.map(([name,letters])=>
+    `<h3>${name}<span>最高时速</span></h3>${[...letters].map(row).join('')}`).join('');
+  const body=dialog.querySelector('.guide-body');
+  body.querySelector('.prefix-summary')?.remove();
+  if (selected) {
+    const [,name,speed]=PREFIX[selected];
+    const info=document.createElement('p');
+    info.className='prefix-summary';
+    info.textContent=selected+' · '+name+(speed?' · 最高时速 '+speed+' 公里':'')+
+      ('GTKDCS'.includes(selected)?'（2026 年 12 月 28 日起）':'');
+    body.prepend(info);
+  }
+  dialog.showModal();
+  body.scrollTop=0;
+}
 
+// 统一按北京时间生成日期键，不依赖访客设备时区。
+const railDate = (ms=Date.now()) => new Date(ms+8*3600000).toISOString().slice(0,10);
+const compactDate = (date,today) => date.slice(0,4)===today.slice(0,4)
+  ? date.slice(5).replace('-','/') : date.replaceAll('-','/');
+function snapshotInfo(meta,now=Date.now()) {
+  const today=railDate(now);
+  const time=Date.parse(meta.generated);
+  const stamp=Number.isFinite(time)?new Date(time+8*3600000).toISOString():'';
+  const win=meta.window;
+  const valid=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s));
+  const hasWindow=valid(win?.from) && valid(win?.to) && win.from<=win.to;
+  const range=hasWindow ? compactDate(win.from,today)+(win.from===win.to?'':'–'+compactDate(win.to,today)) : '';
+  const clock=stamp?stamp.slice(11,16):'';
+  const short=stamp?compactDate(stamp.slice(0,10),today)+' '+clock:'';
+  const full=stamp?stamp.slice(0,10).replaceAll('-','/')+' '+clock:'';
+  let warning='';
+  if (hasWindow && today>win.to) warning='开行样本截至 '+compactDate(win.to,today)+'，请到 12306 核对最新时刻。';
+  else if (hasWindow && today<win.from) warning='今天不在采样范围内，行程按星期推算。';
+  else if (stamp && now-time>=48*3600000) warning='本版时刻表已超过两天，请到 12306 核对实际开行情况。';
+  return {today,short,full,range,warning};
+}
+
+function renderSnapshot() {
+  const {today,short,full,range,warning}=snapshotInfo(DATA.meta);
+  const offline=!!window.__NIGHT_DATA__;
+  $('#snapDate').textContent=short?(offline?'快照 ':'更新于 ')+short:'更新时间未知';
+  $('#snapTime').textContent=full?'数据生成于 '+full+'（北京时间）':'未记录生成时间';
+  $('#snapSample').textContent=range?'开行星期采样 '+range+'，用于推算每周哪几天开车。':'未记录开行采样日期。';
+  $('#pairWeek').textContent=range?'按 '+range+' 的样本推算':'按计划时刻推算';
+  $('#snapWarning').hidden=!warning;
+  $('#snapWarning').textContent=warning;
+  return today;
+}
+function bindReference() {
+  let day=renderSnapshot();
+  const refresh=()=>{
+    if (day===railDate()) {
+      if ($('#snapWarning').textContent!==snapshotInfo(DATA.meta).warning) renderSnapshot();
+      return;
+    }
+    day=renderSnapshot();
+    window.dispatchEvent(new Event('rail-day-change'));
+  };
+  document.addEventListener('visibilitychange',refresh);
+  setInterval(refresh,60000);
+  for (const b of document.querySelectorAll('[data-guide]')) {
+    b.addEventListener('click',()=>openGuide(b.dataset.guide));
+  }
+  const dialog=$('#prefixGuide');
+  dialog.addEventListener('click',e=>{
+    if (e.target!==dialog) return;
+    const r=dialog.getBoundingClientRect();
+    if (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) dialog.close();
+  });
+}
 const state = {
   from: '',
   to: '',
@@ -466,17 +558,7 @@ async function boot() {
   bindTrChips();
   bindXgChips();
 
-  // 页头显示数据覆盖的日期：优先用 meta.window（哪几天抓的），
-  // 其次用基准日，都没有就显示生成时间，别留一个空占位。
-  const md = (iso) => (iso ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}` : '');
-  const win = d.meta.window;
-  if (win && win.from && win.to) {
-    $('#snapDate').textContent = win.from === win.to ? md(win.from) : `${md(win.from)}–${md(win.to)}`;
-  } else if (d.meta.baseDate) {
-    $('#snapDate').textContent = `${d.meta.baseDate.slice(0, 4)}/${d.meta.baseDate.slice(4, 6)}/${d.meta.baseDate.slice(6, 8)}`;
-  } else {
-    $('#snapDate').textContent = '最新';
-  }
+  bindReference();
   $('#trainCount').textContent = d.meta.trainCount || d.trains.length;
   $('#cityCount').textContent = Object.keys(d.cities).length;
 
@@ -581,7 +663,7 @@ function syncTrChips() {
 
 function renderChips(types) {
   $('#typeChips').innerHTML = types
-    .map((t) => `<button class="chip on" type="button" data-t="${t}" aria-pressed="true">${t}</button>`)
+    .map((t) => `<button class="chip on" type="button" data-t="${t}" aria-pressed="true" title="${prefixName(t)}"><b>${t}</b>${PREFIX[t] ? `<span>${PREFIX[t][0]}</span>` : ''}</button>`)
     .join('');
   $('#typeChips').addEventListener('click', (e) => {
     const b = e.target.closest('.chip');
@@ -1148,7 +1230,7 @@ function getDeepWorker() {
       const url = URL.createObjectURL(new Blob([window.__ROUTER_WORKER__], {type:'text/javascript'}));
       try { deepWorker = new Worker(url); } finally { URL.revokeObjectURL(url); }
     } else {
-      deepWorker = new Worker('worker-deep.js?v=202612190039');
+      deepWorker = new Worker('worker-deep.js?v=2026122301');
     }
     const instance=deepWorker;
     const failed = (reason) => {
@@ -1355,8 +1437,6 @@ function kickDeep(PA, PB, want2, want3, paintSum) {
 
 
 /* ---------- 车次详情 ---------- */
-const TYPE_FULL = { G: '高速动车组', D: '动集动车组', C: '城际动车组', S: '市郊列车', Z: '直达特快', T: '特快', K: '快速', N: '管内快速', V: '普速', Y: '旅游列车', X: '临时旅客' };
-
 function trainIndexOf() {
   if (!trainMap) {
     trainMap = new Map();
@@ -1389,7 +1469,9 @@ function openTrain(raw) {
   note.textContent = !t.a?.length ? '' : t.bc?.every(Boolean)
     ? '途中变号，无需换车。站名下方为上车车次。'
     : '同一趟车有多个号码。未标明的区段请以 12306 车票为准。';
-  $('#tmType').textContent = TYPE_FULL[t.t] || t.t || '—';
+  const prefix=keys[0].match(/^[A-Z]/)?.[0] || t.t;
+  $('#tmType').textContent = (prefixName(prefix)||'车次字头')+' ›';
+  $('#tmType').dataset.guide=prefix;
   const first = t.s[0];
   const last = t.s[t.s.length - 1];
   $('#tmRoute').textContent =
@@ -1457,6 +1539,7 @@ function bindTrainDialog() {
     if (e.target.closest('[data-close]')) closeTrain();
   });
   document.addEventListener('keydown', (e) => {
+    if ($('#prefixGuide').open) return;
     if (e.key === 'Escape') closeTrain();
     else trapTab(e);
   });
@@ -1485,6 +1568,11 @@ function bindTrainDialog() {
     const go = () => {
       const raw = q.value.trim();
       if (!raw) return;
+      if (Object.hasOwn(PREFIX,raw.toUpperCase())) {
+        if (tip) tip.hidden=true;
+        openGuide(raw.toUpperCase());
+        return;
+      }
       let opened = false;
       let stale = false;
       try {
@@ -1504,7 +1592,7 @@ function bindTrainDialog() {
       if (tip) {
         tip.textContent = stale
           ? '页面是旧版本，请强制刷新（Ctrl+Shift+R）'
-          : `没有「${raw.toUpperCase()}」这趟车`;
+          : `未收录「${raw.toUpperCase().slice(0,12)}」，可输入字母查改号`;
         tip.hidden = false;
         clearTimeout(tipTimer);
         tipTimer = setTimeout(() => { tip.hidden = true; }, 2400);
@@ -1515,7 +1603,7 @@ function bindTrainDialog() {
         setTimeout(() => box.classList.remove('bad'), 500);
       }
     };
-    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(); } });
   }
 }
 

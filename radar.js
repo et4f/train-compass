@@ -8,12 +8,6 @@
   const SVGNS = 'http://www.w3.org/2000/svg';
   const MIN_DUR = 4.5 * 60;
 
-  // 2026 版《列车车次编排规定》
-  const TYPE_NAME = {
-    X: '高速', G: '高速', T: '特快', K: '快速',
-    D: '动集', C: '城际', S: '市郊',
-    Z: '直达', N: '管内', V: '普速', Y: '旅游', L: '临时',
-  };
   const HOT = ['北京', '上海', '广州', '成都', '西安', '乌鲁木齐', '哈尔滨', '昆明'];
 
   const R = {
@@ -255,7 +249,7 @@
               <span class="rc-time">${hhmm(t.dep)}</span>
               <span class="rc-arrow">→</span>
               <span class="rc-time">${hhmm(t.arr)}</span>
-              <span class="rc-meta">${durText(t.dur)} · ${esc(TYPE_NAME[t.type] || t.type)}${fareBit(t)}</span>
+              <span class="rc-meta">${durText(t.dur)} · ${esc(prefixName(t.type) || t.type)}${fareBit(t)}</span>
               ${t.m ? `<span class="rc-day" title="这趟车只在以下星期开行">每周${t.m.map((w) => '一二三四五六日'[w - 1]).join('')}</span>` : ''}
             </div>`
           )
@@ -550,64 +544,43 @@
 
   /* ---------------- 初始化 ---------------- */
 
-  /* 数据基准日（YYYYMMDD）之后的第 i 天是几月几号星期几。
-   * 全部用 UTC 算，别用本地时区——否则东八区以外会整体差一天。 */
+  // 按北京时间从今天排七天。日期只决定上车星期，不代表逐日售票状态。
   function dayInfo(i) {
-    // 日期条从「今天」起排，不从数据快照日起排：
-    // 开行判断用的是星期几（t.m），跟快照是哪天抓的无关，
-    // 拿快照日当第一天会让「今晚走哪趟」这种问题根本选不到今天。
-    const n = new Date();
-    const y = n.getFullYear();
-    const mo = n.getMonth();
-    const d = n.getDate();
-    const t = Date.UTC(y, mo, d + i);
-    const dt = new Date(t);
-    const dow = dt.getUTCDay() === 0 ? 7 : dt.getUTCDay();
-    return {
-      md: `${dt.getUTCMonth() + 1}/${dt.getUTCDate()}`,
-      dow,
-      key: `${dt.getUTCFullYear()}-${dt.getUTCMonth() + 1}-${dt.getUTCDate()}`,
-    };
+    const date=new Date(Date.parse(railDate())+i*86400000);
+    return {md:(date.getUTCMonth()+1)+'/'+date.getUTCDate(),dow:date.getUTCDay()||7,
+      key:date.toISOString().slice(0,10)};
   }
-
-  /* 出行日期条：全部 + 今天/明天/后天/周X。
-   * 可单选（只看那天）、可多选（并集）、点「全部」= 不限，语义跟换乘条一致。 */
   function renderDayChips() {
-    const box = $('#rDayChips');
-    if (!box) return;
-    const WD = ['一', '二', '三', '四', '五', '六', '日'];
-    const now = new Date();
-    const keyOf = (n) => `${n.getFullYear()}-${n.getMonth() + 1}-${n.getDate()}`;
-    const todayKey = keyOf(now);
-    // 数据基准日往往比今天晚几天（快照是提前抓的），所以「明天/后天」必须按真实日期比，
-    // 不能按第几个 chip 硬套，否则 12/15 会被写成「明天」。
-    const keyN = (n) => keyOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
-    const nextKey = keyN(1);
-    const afterKey = keyN(2);
-    const all = R.daySel.size === 0;
-    const parts = [
-      `<button class="chip${all ? ' on' : ''}" type="button" data-di="all" aria-pressed="${all}">全部</button>`,
-    ];
-    for (let i = 0; i < 7; i++) {
-      const info = dayInfo(i);
-      const on = R.daySel.has(i);
-      const pre =
-        info.key === todayKey ? '今天'
-        : info.key === nextKey ? '明天'
-        : info.key === afterKey ? '后天'
-        : `周${WD[info.dow - 1]}`;
-      parts.push(
-        `<button class="chip day${on ? ' on' : ''}" type="button" data-di="${i}" data-wd="${info.dow}" aria-pressed="${on}"><b>${pre}</b><i>${info.md}</i></button>`
-      );
+    const box=$('#rDayChips');
+    const win=R.data.meta.window;
+    const all=!R.daySel.size;
+    const parts=[`<button class="chip${all?' on':''}" type="button" data-di="all" aria-pressed="${all}">全部</button>`];
+    const extra=[];
+    let change=false;
+    for (let i=0;i<7;i++) {
+      const info=dayInfo(i);
+      const on=R.daySel.has(i);
+      const pre=['今天','明天','后天'][i] || '周'+'一二三四五六日'[info.dow-1];
+      const outside=win?.from && win?.to && (info.key<win.from || info.key>win.to);
+      if (outside && (all||on)) extra.push(info.md);
+      if (info.key>='2026-12-28' && win?.to<'2026-12-28' && (all||on)) change=true;
+      parts.push(`<button class="chip day${on?' on':''}${outside?' estimated':''}" type="button"
+        data-di="${i}" data-wd="${info.dow}" aria-pressed="${on}"
+        aria-label="${pre} ${info.md}${outside?'，超出采样范围，按星期推算':''}"><b>${pre}</b><i>${info.md}</i></button>`);
     }
-    box.innerHTML = parts.join('');
+    box.innerHTML=parts.join('');
+    const note=$('#rDateNote');
+    note.classList.toggle('estimate',!!extra.length);
+    note.textContent=extra.length
+      ? (all?'带 * 的日期':extra.join('、'))+'超出采样范围，按星期推算。'+(change?'12 月 28 日起调图，新车次请查 12306。':'')
+      : '按上车星期筛选，实际开行请以 12306 为准。';
   }
-
   function bind() {
     const names = Object.keys((R.data && R.data.cities) || {});
     const GROUPS = [
-      ['高速', ['X', 'G', 'T', 'K']],
-      ['动集', ['D']],
+      ['高速', ['X', 'G']],
+      ['T / K', ['T', 'K']],
+      ['动车 D', ['D']],
       ['城际', ['C']],
       ['市郊', ['S']],
       ['普速', ['Z', 'N', 'V']],
@@ -733,6 +706,15 @@
 
   function init(d) {
     R.data = d;
+    let shown=railDate();
+    window.addEventListener('rail-day-change',()=>{
+      const next=railDate();
+      const delta=(Date.parse(next)-Date.parse(shown))/86400000;
+      shown=next;
+      R.daySel=new Set([...R.daySel].map(i=>i-delta).filter(i=>i>=0 && i<7));
+      renderDayChips();
+      search();
+    });
     renderDayChips();
     bind();
 

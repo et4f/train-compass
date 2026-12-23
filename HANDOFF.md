@@ -12,7 +12,7 @@
 | 仓库 | `et4f/train-compass`：`main` 存源码，`gh-pages` 存发布产物（整树 force push） |
 | 当前 main / gh-pages | 以 `git log` / `git ls-remote` 为准（2026-12-16 写文档时 gh-pages 为 `e451fc8`） |
 | 数据集 | 以 `data/app.json` 的 `meta` 为准。`trainCount` 统计列车，`trainCodes.codes` 统计可查询号码。 |
-| 版本串 | `?v=202612190039`。页面、Worker、搜索核同步更新。 |
+| 版本串 | `?v=2026122301`。页面、Worker、搜索核同步更新。 |
 | 自动更新 | `.github/workflows/refresh.yml`，每天北京 06:00 / 18:00 / 23:30 增量，周一 08:17 重抓七天 |
 | 维护范围 | 本项目是唯一维护目标；`et4f/night-train`（夜宿火车）已冻结，只保留静态站点与老链接，不要再往那边加功能 |
 

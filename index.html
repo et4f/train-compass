@@ -7,7 +7,7 @@
     <meta name="description" content="按时间窗查直达与换乘方案；或选一座城市，看一晚上的火车能把你带到哪儿。" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="车次罗盘 · 两座城怎么走，一座城能去哪" />
-    <meta property="og:description" content="13059 趟车、3320 座车站的全量时刻表，按时间窗筛直达与换乘，按城市看夜间可达范围。" />
+    <meta property="og:description" content="查车次经停和开行星期，按时间窗筛直达与换乘，按城市看夜间可达范围。" />
     <meta property="og:url" content="https://et4f.github.io/train-compass/" />
     <meta property="og:image" content="https://et4f.github.io/train-compass/screenshot.png" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -28,7 +28,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="style.css?v=202612190039" />
+    <link rel="stylesheet" href="style.css?v=2026122301" />
   </head>
   <body>
     <div class="wrap">
@@ -37,13 +37,24 @@
           <div>
             <h1>车次罗盘</h1>
             <p class="sub">两座城怎么走，一座城能去哪。同一份 12306 时刻表，两个问法。</p>
-            <p class="meta-line">时刻表 <b id="snapDate">—</b> · <b id="trainCount">—</b> 趟车 · <b id="cityCount">—</b> 座城市</p>
+            <details class="snapshot">
+              <summary class="meta-line" title="查看更新时间和开行星期的采样说明">
+                <span><b id="snapDate">读取中</b><i aria-hidden="true"></i></span>
+                <span>· <b id="trainCount">—</b> 趟车</span><span>· <b id="cityCount">—</b> 座城市</span>
+              </summary>
+              <div class="snap-detail">
+                <strong id="snapTime"></strong>
+                <div id="snapSample"></div>
+                <div>按星期估算开行情况，临时调整请以铁路 12306 为准。</div>
+              </div>
+            </details>
+            <p id="snapWarning" class="data-warning" hidden></p>
           </div>
           <div class="head-tools">
             <label class="tq">
               <span class="tq-ico">🔍</span>
               <input id="trainQuery" type="search" inputmode="text" autocomplete="off" disabled
-                     placeholder="车次号" aria-label="按车次号查经停" />
+                     placeholder="车次或字母" enterkeyhint="search" aria-label="输入车次查经停，输入字母查字头含义" />
               <span class="tq-tip" id="tqTip" hidden>没有这趟车</span>
             </label>
             <button class="plain-btn" id="themeBtn" type="button"></button>
@@ -82,6 +93,7 @@
             <div class="field">
               <span class="f-label">出行日期</span>
               <div class="chips datechips" id="rDayChips" role="group" aria-label="出行日期"></div>
+              <p id="rDateNote" class="sample-note" aria-live="polite"></p>
             </div>
 
             <div class="row-2">
@@ -115,7 +127,7 @@
                 </select>
               </div>
               <div class="field">
-                <span class="f-label">车次类型</span>
+                <div class="f-label guide-label"><span>车次类型</span><button type="button" class="guide-trigger" data-guide aria-haspopup="dialog">G、V 等字头怎么看？</button></div>
                 <div class="chips" id="rTypes"></div>
               </div>
             </div>
@@ -222,11 +234,11 @@
               </select>
             </div>
             <div class="field">
-              <span class="f-label">车次</span>
-              <div class="chips" id="typeChips"></div>
+              <div class="f-label guide-label"><span>车次字头</span><button type="button" class="guide-trigger" data-guide aria-haspopup="dialog">G、V 等字头怎么看？</button></div>
+              <div class="chips" id="typeChips" role="group" aria-label="按车次字头筛选"></div>
             </div>
             <div class="field">
-              <span class="f-label">星期</span>
+              <span class="f-label">上车星期 <span id="pairWeek" class="week-source"></span></span>
               <div class="chips" id="dayChips" role="group" aria-label="按星期筛选">
                 <button class="chip on" type="button" data-d="0" aria-pressed="true">全部</button>
                 <button class="chip" type="button" data-d="1" aria-pressed="false">一</button>
@@ -283,7 +295,7 @@
             <div class="note"><b>车次号</b>同一趟车可能中途变号，输入任一已收录号码都能查经停。有区段资料时显示上车站的车次号，其余并列显示，具体以车票为准。</div>
             <div class="note"><b>换乘</b>按站算接续时间：有站内换乘通道的大枢纽至少留 10 分钟、一般站 12 分钟、一天不到 30 趟的小站 25 分钟；同城换站按两站直线距离估：进出站 20 分钟 + 2.5 分钟/公里，北京/上海/广州/深圳再加 5，下限 45 分钟；按距离估算的结果封顶 120 分钟，命中封顶的会标出。北京朝阳↔北京西（实测约 90 分钟）、广州白云↔广州南这类用实测值覆盖模型。等车超过 6 小时的不列。换乘站后面标着「余 N 分」＝实际等待减掉最少接续时间，≤5 分标「紧」；顶上的「保守 / 标准 / 赶时间」是在这套基础值上再加 15 / 0 / −5 分钟。换 1 次按车次组合去重，默认精选最多 14 条，点中转城市可看更多。换 2 / 3 次按发车时间匹配可行前程，每种最多推荐 60 条。查全市时不在该市中转，指定车站时允许在该市的其他站接续列车。推荐结果可能不全。异站时间为估计值，出行前请核实交通与开行情况。</div>
             <div class="note"><b>夜宿</b>发车在傍晚区间、到达在清晨区间、且跨过零点才算「在车上睡一晚」。夜宿指数＝发车时间 34% ＋ 抵达时间 40% ＋ 车上时长 26%。</div>
-            <div class="note"><b>数据</b>来自 12306 公开时刻表，每天更新一次，为运行图计划时刻。覆盖高速（G）、动集（D）、城际（C）、市郊（S）、普速（Z/N/V）与旅游（Y）。</div>
+            <div class="note"><b>数据</b>采用 12306 公开的计划时刻。网站每周采集连续七天，平日增量更新。点页首时间可查看本版采样日期。</div>
             <div class="note"><b>票价</b>按折线里程与车种费率估算：高铁二等座 0.50 元/km、动车 0.45 元/km，普速按铁路递远递减票价表折算硬座。各线费率不同（秦沈、哈大偏低，京沪、京广偏高），误差约 ±30%（京沪、京广偏高，秦沈、哈大偏低），购票以 12306 为准。</div>
             <div class="note"><b>声明</b>与 12306 无关联，不提供购票、余票查询，仅作出行参考。</div>
           </div>
@@ -300,7 +312,7 @@
         <div class="tm-head">
           <div>
             <b id="tmTitle">—</b>
-            <span class="tag" id="tmType">—</span>
+            <button type="button" class="guide-trigger" data-guide id="tmType" aria-haspopup="dialog">—</button>
           </div>
           <button class="tm-x" type="button" data-close aria-label="关闭">✕</button>
         </div>
@@ -313,9 +325,26 @@
         </div>
       </div>
     </div>
+    <dialog id="prefixGuide" aria-labelledby="guideTitle">
+      <div class="guide-head">
+        <h2 id="guideTitle">看懂车次字头</h2>
+        <form method="dialog"><button class="tm-x" aria-label="关闭字头说明" autofocus>✕</button></form>
+      </div>
+      <div class="guide-body" tabindex="0">
+        <div class="guide-update">
+          <b>G 是高铁，V 是普速</b>
+          <p><strong>2026 年 11 月 25 日起</strong>，原普速 T 改用 N，原普速 K 和纯数字车次改用 V。数字也可能变，别只换字母找车。</p>
+          <p><strong>2026 年 12 月 28 日起</strong>，G、T、K 用于高速旅客列车。看到 T、K，先核对乘车日期和到发站。</p>
+        </div>
+        <div id="guideRows"></div>
+        <p class="guide-note">速度指新规下的最高运行时速，单位为公里/小时。比较行程快慢，请看实际用时。</p>
+        <p class="guide-note">途中变号也可能是同一趟车。例如 2026 年 12 月 25 日从上海虹桥始发的 D941，宁波上车看 D941，次日深圳北上车看 D944。请以车票为准。</p>
+        <a href="https://www.12306.cn/mormhweb/zxdt/202611/t20261105_46591.html?tab=t2" target="_blank" rel="noopener noreferrer">查看铁路 12306 改号公告 ↗</a>
+      </div>
+    </dialog>
     <button class="totop" id="toTop" type="button" aria-label="回到顶部" hidden>↑</button>
-    <script src="search.js?v=202612190039"></script>
-    <script src="radar.js?v=202612190039"></script>
-    <script src="app.js?v=202612190039"></script>
+    <script src="search.js?v=2026122301"></script>
+    <script src="radar.js?v=2026122301"></script>
+    <script src="app.js?v=2026122301"></script>
   </body>
 </html>

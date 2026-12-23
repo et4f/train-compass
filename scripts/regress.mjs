@@ -177,10 +177,19 @@ try {
       if (!ok) throw Error('检查失败 '+msg);
       console.log('通过',msg);
     };
+    await cdp.eval("document.querySelector('#view-pair [data-guide]').click()");
+    await check('字头说明', "document.querySelectorAll('#prefixGuide[open] .prefix-row').length===11");
+    await cdp.eval("document.querySelector('#prefixGuide').close()");
+    await cdp.eval("document.querySelector('#trainQuery').value='v';document.querySelector('#trainQuery').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+    await check('V 字头查询', "document.querySelector('#prefixGuide[open] .prefix-summary')?.textContent.includes('普速')");
+    await cdp.eval("document.querySelector('#prefixGuide').close();document.querySelector('#trainQuery').value=''");
     const example=async i=>cdp.eval(`document.querySelectorAll('#examples button')[${i}].click()`);
     const change=(id,val)=>cdp.eval(`document.getElementById('${id}').value='${val}';document.getElementById('${id}').dispatchEvent(new Event('change'))`);
     await example(0);
-    await check('上海站精确匹配与虹桥接续',`document.querySelector('#toHint').innerText.includes('仅 上海站') && document.querySelector('#sort').value==='smart' && state._visible.length===1 && state._visible[0].p.t1.c==='G900' && state._visible[0].p.t2.c==='G7358'`);
+    await check('上海站精确匹配与虹桥接续',`document.querySelector('#toHint').innerText.includes('仅 上海站') && document.querySelector('#sort').value==='smart' && state._visible.some(({p})=>p.t1.c==='G900' && p.t2.c==='G7358') &&
+      state._visible.every(({p})=>p.t1.s[p.lg.si][0]==='HGH' && p.t1.s[p.lg.k][0]==='AOH' &&
+        p.t2.s[p.k2][0]==='AOH' && p.t2.s[p.j][0]==='SHH' && !p.cross) &&
+      new Set(state._visible.map(({p})=>p.t1.n+'/'+p.t2.n)).size===state._visible.length`);
     await example(1);
     await check('推荐优先选择余量充足的同站方案',`state._visible[0].p.t1.c==='C2611' && state._visible[0].dur===240 && state._visible.every((p,i,a)=>!i||p.cost>=a[i-1].cost)`);
     await change('sort','dur');
