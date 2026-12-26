@@ -1,16 +1,96 @@
 {
   "summary": {
-    "pairs": 22833,
+    "pairs": 22491,
     "manual": 15,
-    "model": 22798,
-    "missing": 17,
-    "suspect": 3,
-    "over500": 5,
-    "modelAtCap": 14879,
-    "missingStations": 2,
-    "suspectStations": 1
+    "model": 22379,
+    "missing": 46,
+    "suspect": 51,
+    "over500": 53,
+    "modelAtCap": 14597,
+    "missingStations": 7,
+    "suspectStations": 2
   },
   "stations": [
+    {
+      "code": "U:遥墙机场",
+      "name": "遥墙机场",
+      "city": "济南",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 8,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:济阳",
+      "name": "济阳",
+      "city": "济阳",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 6,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:惠民",
+      "name": "惠民",
+      "city": "惠民",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 6,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:容县南",
+      "name": "容县南",
+      "city": "玉林",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 6,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:岑溪东",
+      "name": "岑溪东",
+      "city": "岑溪",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 6,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:姜家",
+      "name": "姜家",
+      "city": "哈尔滨",
+      "center": 1938.6163390846439,
+      "median": 1928.8516096744213,
+      "neighbors": [
+        "VBB"
+      ],
+      "stops": 2,
+      "status": "suspect",
+      "reasons": [
+        "远离城市且相邻区间速度异常"
+      ]
+    },
     {
       "code": "HPN",
       "name": "华容东",
@@ -28,9 +108,9 @@
       ]
     },
     {
-      "code": "U:新丰镇",
-      "name": "新丰镇",
-      "city": "三门峡",
+      "code": "U:寨西店",
+      "name": "寨西店",
+      "city": "石家庄",
       "center": null,
       "median": null,
       "neighbors": [],
@@ -41,9 +121,9 @@
       ]
     },
     {
-      "code": "U:永州北",
-      "name": "永州北",
-      "city": "永州",
+      "code": "U:珠玑巷",
+      "name": "珠玑巷",
+      "city": "韶关",
       "center": null,
       "median": null,
       "neighbors": [],
