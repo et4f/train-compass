@@ -69,12 +69,13 @@ function snapshotInfo(meta,now=Date.now()) {
 
 function renderSnapshot() {
   const {today,short,full,range,warning}=snapshotInfo(DATA.meta);
+  const preview=editions && travelDate && scheduleFor(travelDate)!==scheduleFor(today);
   const offline=!!window.__NIGHT_DATA__;
   $('#snapDate').textContent=short?(offline?'快照 ':'更新于 ')+short:'更新时间未知';
   $('#snapTime').textContent=full?'数据生成于 '+full+'（北京时间）':'未记录生成时间';
   $('#snapSample').textContent=range?'开行星期采样 '+range+'，用于推算每周哪几天开车。':'未记录开行采样日期。';
   $('#pairWeek').textContent=range?'按 '+range+' 的样本推算':'按计划时刻推算';
-  $('#snapWarning').hidden=!warning;
+  $('#snapWarning').hidden=preview || !warning;
   $('#snapWarning').textContent=warning;
   return today;
 }
@@ -83,6 +84,10 @@ function bindReference() {
   const refresh=()=>{
     if (day===railDate()) {
       if ($('#snapWarning').textContent!==snapshotInfo(DATA.meta).warning) renderSnapshot();
+      return;
+    }
+    if (editions && !travelDate && scheduleFor(day)!==scheduleFor(railDate())) {
+      location.reload();
       return;
     }
     day=renderSnapshot();
@@ -534,6 +539,41 @@ async function loadAppData() {
   return res.json();
 }
 
+// 每个页面只让一张图进入搜索核和 Worker，切图时保留地点、时间窗和筛选参数。
+let editions=null, travelDate='', boundary='', alternateMap=null;
+function scheduleFor(date) {
+  return !editions || date>=boundary ? 'current':'previous';
+}
+function changeDate(date) {
+  const u=new URL(location.href);
+  if (date) u.searchParams.set('date',date); else u.searchParams.delete('date');
+  u.searchParams.delete('day');
+  u.searchParams.delete('train');
+  location.assign(u.href);
+}
+function selectEdition(pack) {
+  if (!pack.previous) return pack;
+  const {previous,...current}=pack;
+  editions={previous,current};
+  boundary=current.meta.effectiveFrom;
+  const requested=new URLSearchParams(location.search).get('date');
+  if (/^\d{4}-\d\d-\d\d$/.test(requested) && Number.isFinite(Date.parse(requested)) &&
+      new Date(requested).toISOString().slice(0,10)===requested) travelDate=requested;
+  const edition=scheduleFor(travelDate || railDate());
+  const active=editions[edition];
+  $('#edition').hidden=false;
+  const input=$('#travelDate');
+  input.value=travelDate;
+  input.onchange=()=>changeDate(input.value);
+  $('#todayMap').onclick=()=>changeDate('');
+  const w=active.meta.window;
+  const estimated=travelDate && (travelDate<w.from || travelDate>w.to);
+  $('#editionNote').textContent=(edition==='previous'?'12 月 27 日及以前 · 旧图':'12 月 28 日起 · 新图')+
+    (estimated?' · 超出样本，按星期推算':travelDate?' · 按上车星期筛选':' · 未选日期，显示本图各星期的车次')+
+    '。跨调图日的夜车和换乘请核对 12306。';
+  return active;
+}
+
 async function boot() {
   let d = window.__NIGHT_DATA__;
   if (!d) {
@@ -541,6 +581,7 @@ async function boot() {
     if (snap) snap.textContent = '读取中';
     d = await loadAppData();
   }
+  d=selectEdition(d);
   DATA = d;
   trainMap = null;
   ST = d.stations;
@@ -586,6 +627,10 @@ async function boot() {
   const tq = $('#trainQuery');
   if (tq) tq.disabled = false;
   readURL();
+  if(travelDate){
+    state.day=new Date(travelDate).getUTCDay()||7;
+    document.querySelectorAll('#dayChips .chip').forEach(c=>setChip(c,Number(c.dataset.d)===state.day));
+  }
   window.dispatchEvent(new CustomEvent('data-ready', { detail: d }));
   search();
   // 深链接：?train=D94 直接打开这趟车的经停表，省去打字与时序问题
@@ -605,6 +650,13 @@ function bindDayChips() {
   box.addEventListener('click', (e) => {
     const b = e.target.closest('.chip');
     if (!b) return;
+    if (travelDate) {
+      const date=new Date(travelDate), wd=date.getUTCDay()||7;
+      const next=Number(b.dataset.d);
+      if (next===wd) return;
+      changeDate(next?new Date(date.getTime()+(next-wd)*86400000).toISOString().slice(0,10):'');
+      return;
+    }
     state.day = Number(b.dataset.d);
     box.querySelectorAll('.chip').forEach((c) => setChip(c, c === b));
     search();
@@ -809,9 +861,9 @@ function bindEvents() {
       $('#arrFrom').value=$('#arrTo').value='20:04';
     }
     state.hub = '';
-    state.day = 0;
+    state.day = travelDate ? new Date(travelDate).getUTCDay()||7 : 0;
     state.trSel = new Set(tr.split('+'));
-    document.querySelectorAll('#dayChips .chip').forEach(c=>setChip(c,c.dataset.d==='0'));
+    document.querySelectorAll('#dayChips .chip').forEach(c=>setChip(c,Number(c.dataset.d)===state.day));
     document.querySelectorAll('#typeChips .chip').forEach(c=>{ state.types.add(c.dataset.t); setChip(c,true); });
     syncTrChips();
     sync();
@@ -1230,7 +1282,7 @@ function getDeepWorker() {
       const url = URL.createObjectURL(new Blob([window.__ROUTER_WORKER__], {type:'text/javascript'}));
       try { deepWorker = new Worker(url); } finally { URL.revokeObjectURL(url); }
     } else {
-      deepWorker = new Worker('worker-deep.js?v=2026122301');
+      deepWorker = new Worker('worker-deep.js?v=2026122601');
     }
     const instance=deepWorker;
     const failed = (reason) => {
@@ -1455,14 +1507,44 @@ function stopName(code) {
   return s ? s[0] : code;
 }
 
-function openTrain(raw) {
+function openTrain(raw,version) {
   const key = String(raw || '').trim().toUpperCase().replace(/\s+/g, '');
   if (!key) return false;
   const keys = key.replaceAll('／','/').split('/');
-  const t = trainIndexOf().get(keys[0]);
-  if (keys.some(c=>!c || trainIndexOf().get(c)!==t)) return false;
-  if (!t) return false;
   const modal = $('#trainModal');
+  const matches=map=>{
+    const train=map.get(keys[0]);
+    return train && keys.every(c=>c && map.get(c)===train)?train:null;
+  };
+  const options=[];
+  const active=matches(trainIndexOf());
+  if (active) options.push([DATA,active]);
+  if (editions) {
+    const other=DATA===editions.current?editions.previous:editions.current;
+    if (!alternateMap) {
+      alternateMap=new Map();
+      for (const x of other.trains) for (const c of window.RS.trainCodes(x)) alternateMap.set(c,x);
+    }
+    const alt=matches(alternateMap);
+    if (alt) options.push([other,alt]);
+  }
+  if (!options.length) return false;
+  const [source,t]=options.find(([d])=>d===version)||options[0];
+  const name=(d,code)=>d.stations[code]?.[0]||code;
+  const box=$('#routeVersions');
+  box.hidden=!editions;
+  box.replaceChildren();
+  if (editions) {
+    if (!active) box.append('当前运行图未收录，以下为另一版本。');
+    for (const [d,x] of options) {
+      const button=document.createElement('button');
+      button.type='button';
+      button.setAttribute('aria-pressed',String(source===d));
+      button.textContent=(d===editions.previous?'至 2026/12/27':'自 2026/12/28')+'　'+name(d,x.s[0][0])+' → '+name(d,x.s.at(-1)[0]);
+      button.onclick=()=>openTrain(key,d);
+      box.append(button);
+    }
+  }
   $('#tmTitle').textContent = window.RS.trainCodes(t).join(' / ');
   const note = $('#tmCodes');
   note.hidden = !t.a?.length;
@@ -1475,7 +1557,7 @@ function openTrain(raw) {
   const first = t.s[0];
   const last = t.s[t.s.length - 1];
   $('#tmRoute').textContent =
-    `${stopName(first[0])} → ${stopName(last[0])} · 全程 ${durText(last[1] - first[2])} · 经停 ${t.s.length} 站`;
+    `${name(source,first[0])} → ${name(source,last[0])} · 全程 ${durText(last[1] - first[2])} · 经停 ${t.s.length} 站`;
   $('#tmCount').textContent = `共 ${t.s.length} 站`;
   $('#tmStops').innerHTML = t.s
     .map((st, i) => {
@@ -1487,7 +1569,7 @@ function openTrain(raw) {
       const stay = !isFirst && !isLast && dep > arr ? `<span class="stop">停 ${durText(dep - arr)}</span>` : '';
       return `<li${i === 0 || isLast ? ' class="here"' : ''}>
         <span class="n">${i + 1}</span>
-        <span class="s">${stopName(code)}${t.bc?.[i] ? `<small class="stop-code">${t.bc[i]}</small>` : ''}</span>
+        <span class="s">${name(source,code)}${t.bc?.[i] ? `<small class="stop-code">${t.bc[i]}</small>` : ''}</span>
         <span class="t">${showArr}</span>
         <span class="t">${showDep}${stay ? ' ' + stay : ''}</span>
       </li>`;
@@ -1495,7 +1577,7 @@ function openTrain(raw) {
     .join('');
   modal.hidden = false;
   $('#tmStops').scrollTop = 0;
-  lastFocus = document.activeElement;
+  if (!version) lastFocus = document.activeElement;
   document.body.style.overflow = 'hidden';
   // 焦点给面板本身，不要给关闭按钮：
   // 某些浏览器（Safari / 部分内嵌内核）回车是在 keyup 时才「点击」聚焦元素，

@@ -1989,3 +1989,14 @@ body:has(#prefixGuide[open]) { overflow: hidden; }
   #themeBtn { padding-inline:6px; }
   .snapshot .meta-line { font-size: 11px; gap: 0 3px; }
 }
+
+#edition { margin:12px 0; background:var(--card); padding:12px 14px; border-radius:14px; font-size:13px; }
+.edition-line { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+#travelDate { border:0; background:var(--fill); font:inherit; color:var(--label); padding:8px; border-radius:9px; }
+#editionNote, #routeVersions { color:var(--label-2); font-size:12px; line-height:1.55; }
+#editionNote { margin-top:6px; }
+#routeVersions { padding:6px 16px; }
+#routeVersions button { display:block; text-align:left; width:100%; padding:10px; border:0; margin:4px 0;
+  border-radius:10px; font:inherit; cursor:pointer; color:var(--label); background:var(--fill); }
+#routeVersions button[aria-pressed=true] { background:color-mix(in srgb,var(--tint) 19%,transparent);
+  box-shadow:inset 0 0 0 1px var(--tint); font-weight:600; }

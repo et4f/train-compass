@@ -136,6 +136,8 @@ async function main() {
     // 增量也要复核命中的缓存，避免旧缓存覆盖刚更新的经停。
     if (!isEmpty && (base.days===7 || row.stops)) {
       const schedule=JSON.parse(await fs.readFile(full,'utf8'));
+      // 调图前的缓存即使站数相同也不能证明新图沿用旧时刻。
+      if (base.baseDate>='20261228' && !(schedule.date>='2026-12-28')) continue;
       if (!matches(row,schedule.stops) && !(row.next && matches({...row,...row.next},schedule.stops))) {
         changed.add(no);
         continue;

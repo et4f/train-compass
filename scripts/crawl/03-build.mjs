@@ -256,7 +256,14 @@ async function main() {
   // 已有数据集当作底稿。
   // 有些车次（尤其普速）的原始时刻表文件早就删掉了，只剩这里的时刻；
   // 每次重建都从零开始的话，这批车会悄悄消失，所以先把底稿读进来兜底。
-  const base = await readBase();
+  // 两张图各自维护编号唯一性。切换时完整冻结旧图，新图不继承旧图的任何车次。
+  const saved=await readBase();
+  const after=baseDate>='20261228';
+  if (saved.previous && !after) throw Error('索引日期早于当前运行图，拒绝回退');
+  const first=after && !saved.previous;
+  if (first && (daysCount!==7 || week.source!=='history' || week.dates[0]<'2026-12-28' ||
+      week.dates.length!==7 || saved.meta.window.to>='2026-12-28')) throw Error('首次调图必须使用独立完整的新图周采样');
+  const base=first ? {trains:[],stations:saved.stations} : saved;
 
   const schedDirs = await findSchedDirs();
 
@@ -286,6 +293,8 @@ async function main() {
       empty++;
       continue;
     }
+    if (after && (!(s.date>='2026-12-28') || dir!==SCHED_DIRS[0])) continue;
+    if (after && !indexByNo.has(s.trainNo)) continue;
     // 12306 的时刻表里有些站名带填充空格（「青  岛北」「哈  尔  滨」），
     // 不洗掉会查不到字典、整趟车被丢掉。
     const clean = (n) => String(n || '').replace(/[\s　]+/g, '');
@@ -528,6 +537,14 @@ async function main() {
     geo,
     trains,
   };
+  if (after) {
+    out.previous=first?saved:saved.previous;
+    out.meta.effectiveFrom='2026-12-28';
+    if (out.previous.previous || out.previous.meta.window.to>='2026-12-28') throw Error('旧图边界不合法');
+    audit(out.previous.trains);
+    if (first && trains.length<indexByNo.size*0.75) throw Error('新图有效经停覆盖率不足，拒绝切换');
+    console.log('独立运行图',out.previous.trains.length,'→',trains.length);
+  }
   await fs.writeFile(path.join(DATA, 'app.json'), JSON.stringify(out));
   const size = (await fs.stat(path.join(DATA, 'app.json'))).size;
   console.log(

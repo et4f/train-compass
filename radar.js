@@ -127,7 +127,7 @@
     const byCity = new Map();
     const missed = new Map(); // 这天不开、但其他日子开的车（只用于提示）
     // 选中的日期换成本趟车的「上车日星期」；空选 = 不限
-    const wdSel = [...R.daySel].map((i) => dayInfo(i).dow);
+    const wdSel = travelDate ? [new Date(travelDate).getUTCDay()||7] : [...R.daySel].map(i=>dayInfo(i).dow);
     const T = R.data.trains;
 
     for (let ti = 0; ti < T.length; ti++) {
@@ -553,23 +553,28 @@
   function renderDayChips() {
     const box=$('#rDayChips');
     const win=R.data.meta.window;
-    const all=!R.daySel.size;
+    const all=!travelDate && !R.daySel.size;
     const parts=[`<button class="chip${all?' on':''}" type="button" data-di="all" aria-pressed="${all}">全部</button>`];
     const extra=[];
     let change=false;
     for (let i=0;i<7;i++) {
       const info=dayInfo(i);
-      const on=R.daySel.has(i);
+      const on=travelDate?info.key===travelDate:R.daySel.has(i);
       const pre=['今天','明天','后天'][i] || '周'+'一二三四五六日'[info.dow-1];
       const outside=win?.from && win?.to && (info.key<win.from || info.key>win.to);
       if (outside && (all||on)) extra.push(info.md);
-      if (info.key>='2026-12-28' && win?.to<'2026-12-28' && (all||on)) change=true;
+      if (!editions && info.key>='2026-12-28' && win?.to<'2026-12-28' && (all||on)) change=true;
       parts.push(`<button class="chip day${on?' on':''}${outside?' estimated':''}" type="button"
         data-di="${i}" data-wd="${info.dow}" aria-pressed="${on}"
         aria-label="${pre} ${info.md}${outside?'，超出采样范围，按星期推算':''}"><b>${pre}</b><i>${info.md}</i></button>`);
     }
     box.innerHTML=parts.join('');
     const note=$('#rDateNote');
+    if (editions && (travelDate || scheduleFor(dayInfo(0).key)!==scheduleFor(dayInfo(6).key))) {
+      note.classList.remove('estimate');
+      note.textContent=(travelDate?'已选 '+travelDate+'。':'')+'跨 12 月 28 日会自动切换运行图。带 * 的日期在本图样本之外。';
+      return;
+    }
     note.classList.toggle('estimate',!!extra.length);
     note.textContent=extra.length
       ? (all?'带 * 的日期':extra.join('、'))+'超出采样范围，按星期推算。'+(change?'12 月 28 日起调图，新车次请查 12306。':'')
@@ -648,6 +653,11 @@
     $('#rDayChips').addEventListener('click', (e) => {
       const b = e.target.closest('.chip');
       if (!b) return;
+      const target=b.dataset.di==='all'?'':dayInfo(Number(b.dataset.di)).key;
+      if (editions && (travelDate || (target && scheduleFor(target)!==scheduleFor(railDate())))) {
+        changeDate(target===travelDate?'':target);
+        return;
+      }
       if (b.dataset.di === 'all') {
         R.daySel.clear();
       } else {

@@ -123,7 +123,29 @@ try {
   await cdp.send('Page.enable');
   await cdp.send('Runtime.enable');
 
-  for (const [from, to, tr] of CASES) {
+  if (process.argv.includes('--cutover')) {
+    const verify=async(label,expr)=>{if(!await cdp.eval(expr))throw Error(label);console.log('通过',label)};
+    await cdp.send('Emulation.setDeviceMetricsOverride',{width:375,height:812,deviceScaleFactor:1,mobile:true});
+    for(const [day,expected,other] of [['27','沈阳 → 赤峰','佛山 → 深圳'],['28','佛山 → 深圳','沈阳 → 赤峰']]){
+      const url=(process.env.FILE || BASE + '/index.html')+'?tab=pair&date=2026-12-'+day+'&train=C1151&from=佛山&to=深圳';
+      await cdp.send('Page.navigate',{url});
+      await sleep(650);
+      for(let i=0;i<70;i++){if(await cdp.eval("document.querySelector('#trainModal')?.hidden===false && location.search.includes('date=2026-12-"+day+"')"))break;await sleep(350)}
+      console.log(await cdp.eval("document.querySelector('#tmRoute')?.textContent"),await cdp.eval("document.querySelector('#editionNote')?.textContent"));
+      await verify('按日期加载'+day,"document.querySelector('#tmRoute').textContent.includes('"+expected+"') && document.querySelectorAll('#routeVersions button').length===2");
+      await verify('星期'+day,'state.day==='+ (day==='27'?7:1));
+      await cdp.eval("document.querySelector('#routeVersions button[aria-pressed=false]').click()");
+      await verify('切换经停表',"document.querySelector('#tmRoute').textContent.includes('"+other+"')");
+      await cdp.eval("closeTrain()");
+      await verify('移动布局',"document.documentElement.scrollWidth<=375");
+      if(day==='27')await verify('旧 D941',"openTrain('D941') && document.querySelector('#tmTitle').textContent.includes('D944')");
+      else await verify('新图直达',"findDirect(resolvePlace('佛山'),resolvePlace('深圳')).some(o=>window.RS.trainCodes(o.t).includes('C1151'))");
+    }
+    await cdp.eval("document.querySelector('#tab-city').click();document.querySelector('#travelDate').value='2026-12-27';document.querySelector('#travelDate').dispatchEvent(new Event('change'))");
+    await sleep(2000);
+    await verify('日期控件换图',"DATA.meta.window.to==='2026-12-27' && !document.querySelector('#view-city').hidden && travelDate==='2026-12-27'");
+  }
+  for (const [from, to, tr] of (process.argv.includes('--cutover') ? [] : CASES)) {
     const url = `${process.env.FILE || BASE + '/index.html'}?tab=pair&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&${tr}&sort=dur`;
     await cdp.send('Page.navigate', { url });
 
@@ -253,6 +275,8 @@ try {
 const file = 'data/regress-baseline.json';
 if (process.exitCode) {
   console.error('测试未完成，未保存基线');
+} else if (process.argv.includes('--cutover')) {
+  console.log('调图回归通过');
 } else if (process.argv.includes('--save')) {
   if (Object.keys(results).length !== CASES.length || Object.values(results).some(r=>r.error || !r.worker)) throw Error('查询不完整，拒绝保存');
   writeFileSync(file, JSON.stringify(results, null, 2), 'utf8');

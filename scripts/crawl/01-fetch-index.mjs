@@ -73,7 +73,7 @@ async function getJSON(url) {
     } catch (e) {
       if (i === 5) throw e;
       if (/RATE/.test(e.message)) {
-        // 周抓从当前关键词续跑，不重复请求已经成功的分支。
+        // 从当前关键词续跑，不重复请求已经成功的分支。
         const minutes = [3, 7, 10, 20, 30][i];
         console.warn('索引限流，暂停 ' + minutes + ' 分钟');
         await sleep(minutes * 60000);
@@ -242,6 +242,7 @@ async function main() {
     stops: t.stops,
     days: [...t.days].sort((a, b) => a - b),
   }));
+  if (BASE>='20261228' && (!allPrefixes || out.length<8000)) throw Error('采集不完整，保留已发布的独立运行图');
   if (out.length < 500) throw new Error('车次索引过少，可能被限流，放弃本次更新');
   if (WEEK_DIR) {
     if (process.argv.length > 3 || out.length < 8000) throw Error('周抓必须完整采集所有字头且不少于 8000 趟 '+BASE);

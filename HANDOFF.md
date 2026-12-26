@@ -12,7 +12,7 @@
 | 仓库 | `et4f/train-compass`：`main` 存源码，`gh-pages` 存发布产物（整树 force push） |
 | 当前 main / gh-pages | 以 `git log` / `git ls-remote` 为准（2026-12-16 写文档时 gh-pages 为 `e451fc8`） |
 | 数据集 | 以 `data/app.json` 的 `meta` 为准。`trainCount` 统计列车，`trainCodes.codes` 统计可查询号码。 |
-| 版本串 | `?v=2026122301`。页面、Worker、搜索核同步更新。 |
+| 版本串 | `?v=2026122601`。页面、Worker、搜索核同步更新。 |
 | 自动更新 | `.github/workflows/refresh.yml`，每天北京 06:00 / 18:00 / 23:30 增量，周一 08:17 重抓七天 |
 | 维护范围 | 本项目是唯一维护目标；`et4f/night-train`（夜宿火车）已冻结，只保留静态站点与老链接，不要再往那边加功能 |
 
@@ -324,3 +324,9 @@ PORT=8813 node scripts/regress.mjs
 # 4) 线上
 # https://et4f.github.io/train-compass/ 首屏能出结果，控制台无报错
 ```
+
+## 2026 年 12 月 28 日调图
+
+- data/app.json 顶层为新图，meta.effectiveFrom 标记切换日。previous 只保存 12 月 27 日以前最后一张完整快照，不能递归或跨图合并号码。首次切换要求从调图日开始完整周采样。
+- 两张图独立校验。旧图 C1151 属于沈阳至赤峰，新图首周 C1151 属于佛山至深圳。查询支持 ?date=2026-12-28&train=C1151。日期和星期按北京时间，跨调图日的列车和接续仍要核对实际车票。
+- 周抓可以传入 start（YYYY-MM-DD）。若某次合成失败，优先只重跑 refresh 作业以复用已完成的逐日清单。周抓日期不得跨越切换日。

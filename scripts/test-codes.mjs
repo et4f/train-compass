@@ -5,7 +5,20 @@ import {addIndexRow,consolidate,scheduleRecord,audit,historicalCodes} from './tr
 import '../search.js';
 const RS=globalThis.RS;
 const read=(p)=>fs.readFileSync(new URL('../'+p,import.meta.url),'utf8');
-const data=JSON.parse(read('data/app.json'));
+const current=JSON.parse(read('data/app.json'));
+// D941 固定案例使用它实际所属的旧图。两张图都独立验证所有号码。
+const data=current.previous || current;
+if(current.previous) {
+  assert.equal(current.meta.effectiveFrom,'2026-12-28');
+  assert.ok(data.meta.window.to<current.meta.effectiveFrom && current.meta.window.from>=current.meta.effectiveFrom);
+  assert.ok(!data.previous);
+  assert.deepEqual(audit(current.trains),current.meta.trainCodes);
+  assert.equal(current.trains.length,current.meta.trainCount);
+  const route=(d,c)=>{const t=d.trains.find(t=>[t.c,...t.a||[]].includes(c));return t && [d.stations[t.s[0][0]][0],d.stations[t.s.at(-1)[0]][0]]};
+  assert.deepEqual(route(data,'C1151'),['沈阳','赤峰']);
+  if(current.meta.window.from==='2026-12-28')assert.deepEqual(route(current,'C1151'),['佛山','深圳']);
+  console.log('通过 独立运行图及 C1151 跨线复用核查',current.meta.trainCodes);
+}
 const stats=audit(data.trains);
 assert.deepEqual(stats,data.meta.trainCodes);
 assert.equal(stats.services,data.meta.trainCount);

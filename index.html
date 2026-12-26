@@ -28,7 +28,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="style.css?v=2026122301" />
+    <link rel="stylesheet" href="style.css?v=2026122601" />
   </head>
   <body>
     <div class="wrap">
@@ -61,6 +61,14 @@
           </div>
         </div>
 
+        <div id="edition" hidden>
+          <div class="edition-line">
+            <label for="travelDate">出行日期</label>
+            <input id="travelDate" type="date" />
+            <button class="guide-trigger" type="button" id="todayMap">按今天选图</button>
+          </div>
+          <div id="editionNote"></div>
+        </div>
         <div class="segmented" id="tabbar" role="tablist" aria-label="视图">
           <button class="seg on" type="button" data-tab="city" role="tab" id="tab-city" aria-controls="view-city" aria-selected="true">看一座城</button>
           <button class="seg" type="button" data-tab="pair" role="tab" id="tab-pair" aria-controls="view-pair" aria-selected="false">看两座城</button>
@@ -316,6 +324,7 @@
           </div>
           <button class="tm-x" type="button" data-close aria-label="关闭">✕</button>
         </div>
+        <div id="routeVersions" hidden></div>
         <div class="tm-sub" id="tmRoute">—</div>
         <div class="tm-codes" id="tmCodes" hidden></div>
         <ol class="tm-stops" id="tmStops"></ol>
@@ -343,8 +352,8 @@
       </div>
     </dialog>
     <button class="totop" id="toTop" type="button" aria-label="回到顶部" hidden>↑</button>
-    <script src="search.js?v=2026122301"></script>
-    <script src="radar.js?v=2026122301"></script>
-    <script src="app.js?v=2026122301"></script>
+    <script src="search.js?v=2026122601"></script>
+    <script src="radar.js?v=2026122601"></script>
+    <script src="app.js?v=2026122601"></script>
   </body>
 </html>
