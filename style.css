@@ -1939,14 +1939,23 @@ button.more { justify-self:center; align-self:center; }
 #typeChips .chip { display: inline-flex; gap: 5px; align-items: baseline; padding-inline: 11px; }
 #typeChips span { font-size: 12px; font-weight: 500; }
 #typeChips b { font-size: 15px; }
-body:has(#prefixGuide[open]) { overflow: hidden; }
-#prefixGuide {
+body:has(#mapNotice[open], #prefixGuide[open]) { overflow: hidden; }
+#mapNotice, #prefixGuide {
   width: min(480px,calc(100vw - 28px)); max-width: none; margin: auto; border: 0;
   padding: 0; color: var(--label); background: var(--card); border-radius: var(--r-sheet);
   box-shadow: 0 24px 70px -18px #0007; overflow: hidden;
 }
 #prefixGuide[open] { display: flex; flex-direction: column; max-height: min(86vh,780px); max-height: min(86dvh,780px); }
-#prefixGuide::backdrop { background: #0008; backdrop-filter: blur(3px); }
+#mapNotice { width: min(400px,calc(100vw - 28px)); overflow-y: auto; max-height: 90vh; }
+#mapNotice .guide-head { color: var(--tint); font-size: 14px; padding-bottom: 4px; }
+#noticeTitle { font-size: clamp(17px,5vw,21px); margin: 0; line-height: 1.4; }
+#mapNotice p { color: var(--label-2); margin: 10px 0 16px; }
+#mapNotice .guide-update div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-top: 6px; font-weight: 600; }
+#mapNotice span { color: var(--label-2); font-weight: 400; }
+.notice-actions { display: flex; gap: 8px; }
+.notice-actions button { flex: 1; padding: 10px 4px; min-height: 44px; font-size: 14px; font-weight: 600; background: var(--fill-2); color: var(--label); border-radius: 12px; }
+#previewMap { flex: 1.85; background: #0667cf; color: white; }
+#mapNotice::backdrop, #prefixGuide::backdrop { background: #0008; backdrop-filter: blur(3px); }
 .guide-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px 10px; }
 .guide-head h2 { margin: 0; font-size: 21px; }
 .guide-body { overflow-y: auto; padding: 0 18px 22px; overscroll-behavior: contain; font-size: 14px; line-height: 1.6; }

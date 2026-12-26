@@ -544,6 +544,19 @@ let editions=null, travelDate='', boundary='', alternateMap=null;
 function scheduleFor(date) {
   return !editions || date>=boundary ? 'current':'previous';
 }
+function showMapNotice() {
+  const today=railDate();
+  if (boundary!=='2026-12-28' || today<'2026-12-26' || today>'2026-12-28') return;
+  const dialog=$('#mapNotice'), key='compass:notice:'+boundary;
+  if (!dialog.showModal || dialog.open || document.querySelector('dialog[open]')) return;
+  try { if (localStorage.getItem(key)===today) return; } catch {}
+  const preview=$('#previewMap');
+  preview.hidden=travelDate===boundary;
+  preview.onclick=()=>{ dialog.close(); changeDate(boundary); };
+  dialog.showModal();
+  try { localStorage.setItem(key,today); } catch {}
+}
+
 function changeDate(date) {
   const u=new URL(location.href);
   if (date) u.searchParams.set('date',date); else u.searchParams.delete('date');
@@ -636,6 +649,7 @@ async function boot() {
   // 深链接：?train=D94 直接打开这趟车的经停表，省去打字与时序问题
   const wantTrain = new URLSearchParams(location.search).get('train');
   if (wantTrain) openTrain(wantTrain);
+  else showMapNotice();
 }
 
 /* ---------- 车次类型 ---------- */
@@ -1282,7 +1296,7 @@ function getDeepWorker() {
       const url = URL.createObjectURL(new Blob([window.__ROUTER_WORKER__], {type:'text/javascript'}));
       try { deepWorker = new Worker(url); } finally { URL.revokeObjectURL(url); }
     } else {
-      deepWorker = new Worker('worker-deep.js?v=2026122601');
+      deepWorker = new Worker('worker-deep.js?v=2026122602');
     }
     const instance=deepWorker;
     const failed = (reason) => {
@@ -1621,7 +1635,7 @@ function bindTrainDialog() {
     if (e.target.closest('[data-close]')) closeTrain();
   });
   document.addEventListener('keydown', (e) => {
-    if ($('#prefixGuide').open) return;
+    if ($('#prefixGuide').open || $('#mapNotice').open) return;
     if (e.key === 'Escape') closeTrain();
     else trapTab(e);
   });

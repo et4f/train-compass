@@ -28,7 +28,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="style.css?v=2026122601" />
+    <link rel="stylesheet" href="style.css?v=2026122602" />
   </head>
   <body>
     <div class="wrap">
@@ -334,6 +334,25 @@
         </div>
       </div>
     </div>
+    <dialog id="mapNotice" aria-labelledby="noticeTitle" aria-describedby="noticeTip">
+      <form method="dialog">
+        <div class="guide-head"><strong>调图提醒 · 12 月 28 日</strong><button class="tm-x" aria-label="关闭提醒">×</button></div>
+        <div class="guide-body">
+          <h2 id="noticeTitle">部分车次改号，线路也有变化</h2>
+          <p id="noticeTip">查车前，请先在页首选好出行日期。同一个车次号，调图前后可能走不同线路。</p>
+          <div class="guide-update">
+            <b>以 C1151 次为例</b>
+            <div><span>12 月 27 日及以前</span>沈阳 → 赤峰</div>
+            <div><span>12 月 28 日起</span>佛山 → 深圳</div>
+          </div>
+          <p>实际开行情况请以铁路 12306 为准。</p>
+          <div class="notice-actions">
+            <button autofocus>我知道了</button>
+            <button type="button" id="previewMap">查看 12 月 28 日新图</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
     <dialog id="prefixGuide" aria-labelledby="guideTitle">
       <div class="guide-head">
         <h2 id="guideTitle">看懂车次字头</h2>
@@ -352,8 +371,8 @@
       </div>
     </dialog>
     <button class="totop" id="toTop" type="button" aria-label="回到顶部" hidden>↑</button>
-    <script src="search.js?v=2026122601"></script>
-    <script src="radar.js?v=2026122601"></script>
-    <script src="app.js?v=2026122601"></script>
+    <script src="search.js?v=2026122602"></script>
+    <script src="radar.js?v=2026122602"></script>
+    <script src="app.js?v=2026122602"></script>
   </body>
 </html>
