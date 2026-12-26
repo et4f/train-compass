@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>车次罗盘 · 两座城怎么走，一座城能去哪</title>
+    <meta name="description" content="按时间窗查直达与换乘方案；或选一座城市，看一晚上的火车能把你带到哪儿。" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="车次罗盘 · 两座城怎么走，一座城能去哪" />
+    <meta property="og:description" content="查车次经停和开行星期，按时间窗筛直达与换乘，按城市看夜间可达范围。" />
+    <meta property="og:url" content="https://et4f.github.io/train-compass/" />
+    <meta property="og:image" content="https://et4f.github.io/train-compass/screenshot.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" id="themeColor" content="#000000" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%AD%3C/text%3E%3C/svg%3E" />
+    <script>
+      // 首屏前定主题：系统偏好优先，URL / 本地设置可覆盖
+      (function () {
+        try {
+          var q = new URLSearchParams(location.search).get('theme');
+          var s = localStorage.getItem('compass-theme');
+          var t = q || s || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+          t = t === 'light' ? 'light' : 'dark';
+          document.documentElement.setAttribute('data-theme', t);
+          // 浏览器色条必须跟实际主题走，不能靠 media 猜
+          var m = document.getElementById('themeColor');
+          if (m) m.setAttribute('content', t === 'light' ? '#f2f2f7' : '#000000');
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="style.css?v=2026122602" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="page-head">
+        <div class="head-row">
+          <div>
+            <h1>车次罗盘</h1>
+            <p class="sub">两座城怎么走，一座城能去哪。同一份 12306 时刻表，两个问法。</p>
+            <details class="snapshot">
+              <summary class="meta-line" title="查看更新时间和开行星期的采样说明">
+                <span><b id="snapDate">读取中</b><i aria-hidden="true"></i></span>
+                <span>· <b id="trainCount">—</b> 趟车</span><span>· <b id="cityCount">—</b> 座城市</span>
+              </summary>
+              <div class="snap-detail">
+                <strong id="snapTime"></strong>
+                <div id="snapSample"></div>
+                <div>按星期估算开行情况，临时调整请以铁路 12306 为准。</div>
+              </div>
+            </details>
+            <p id="snapWarning" class="data-warning" hidden></p>
+          </div>
+          <div class="head-tools">
+            <label class="tq">
+              <span class="tq-ico">🔍</span>
+              <input id="trainQuery" type="search" inputmode="text" autocomplete="off" disabled
+                     placeholder="车次或字母" enterkeyhint="search" aria-label="输入车次查经停，输入字母查字头含义" />
+              <span class="tq-tip" id="tqTip" hidden>没有这趟车</span>
+            </label>
+            <button class="plain-btn" id="themeBtn" type="button"></button>
+          </div>
+        </div>
+
+        <div id="edition" hidden>
+          <div class="edition-line">
+            <label for="travelDate">出行日期</label>
+            <input id="travelDate" type="date" />
+            <button class="guide-trigger" type="button" id="todayMap">按今天选图</button>
+          </div>
+          <div id="editionNote"></div>
+        </div>
+        <div class="segmented" id="tabbar" role="tablist" aria-label="视图">
+          <button class="seg on" type="button" data-tab="city" role="tab" id="tab-city" aria-controls="view-city" aria-selected="true">看一座城</button>
+          <button class="seg" type="button" data-tab="pair" role="tab" id="tab-pair" aria-controls="view-pair" aria-selected="false">看两座城</button>
+        </div>
+      </header>
+
+      <!-- ================= 看一座城（夜宿火车） ================= -->
+      <section class="view" id="view-city" role="tabpanel" aria-labelledby="tab-city">
+        <p class="intro">
+          选一座城市，看一夜火车能把你带到哪些城市。默认只列傍晚发车、第二天清晨到达的班次，时间窗可以自己调。
+        </p>
+
+        <div class="group">
+          <div class="group-head">
+            <span>查询</span>
+          </div>
+          <div class="group-body">
+            <div class="segmented small" id="cityMode" role="tablist" aria-label="方向">
+              <button class="seg on" type="button" data-m="from" role="tab" aria-selected="true">从这儿出发</button>
+              <button class="seg" type="button" data-m="to" role="tab" aria-selected="false">到这儿来</button>
+            </div>
+
+            <div class="field">
+              <label class="f-label" for="rCity">城市</label>
+              <input id="rCity" type="text" spellcheck="false" autocomplete="off" placeholder="上海 / 北京 / 成都" />
+              <div class="suggest" id="rSuggest" hidden></div>
+            </div>
+            <div class="chips hot" id="rHot"></div>
+
+            <div class="field">
+              <span class="f-label">出行日期</span>
+              <div class="chips datechips" id="rDayChips" role="group" aria-label="出行日期"></div>
+              <p id="rDateNote" class="sample-note" aria-live="polite"></p>
+            </div>
+
+            <div class="row-2">
+              <div class="field">
+                <span class="f-label">发车时段</span>
+                <div class="range">
+                  <input type="time" id="rDepFrom" value="18:00" />
+                  <span class="dash">–</span>
+                  <input type="time" id="rDepTo" value="23:59" />
+                </div>
+              </div>
+              <div class="field">
+                <span class="f-label">抵达时段</span>
+                <div class="range">
+                  <input type="time" id="rArrFrom" value="05:00" />
+                  <span class="dash">–</span>
+                  <input type="time" id="rArrTo" value="10:00" />
+                </div>
+              </div>
+            </div>
+
+            <div class="row-2">
+              <div class="field">
+                <label class="f-label" for="rMaxDur">最长车上时间</label>
+                <select id="rMaxDur" class="sel">
+                  <option value="10">10 小时以内</option>
+                  <option value="13">13 小时以内</option>
+                  <option value="16" selected>16 小时以内</option>
+                  <option value="20">20 小时以内</option>
+                  <option value="28">28 小时以内</option>
+                </select>
+              </div>
+              <div class="field">
+                <div class="f-label guide-label"><span>车次类型</span><button type="button" class="guide-trigger" data-guide aria-haspopup="dialog">G、V 等字头怎么看？</button></div>
+                <div class="chips" id="rTypes"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sumline">
+          <div class="sum-main">
+            <span class="sum-n" id="rSumN">–</span>
+            <span class="sum-t" id="rSumT">个城市</span>
+            <span class="wx-inline" id="wxbar" hidden></span>
+          </div>
+          <select id="rSort" class="sel compact">
+            <option value="score">按夜宿指数</option>
+            <option value="dur">按车上时间</option>
+            <option value="dep">按发车时间</option>
+            <option value="city">按城市名</option>
+          </select>
+        </div>
+
+        <div class="group map-group">
+          <div class="group-body tight">
+            <svg id="rMap" viewBox="220 0 1150 1200" preserveAspectRatio="xMidYMid meet" role="img" aria-label="夜宿路线图，底图为自然资源部标准地图 GS(2016)1614"></svg>
+          </div>
+          <div class="group-foot">
+            <span id="rMapHint">连线：出发城市 → 目的地</span>
+            <span>底图 自然资源部标准地图 · GS(2016)1614</span>
+          </div>
+        </div>
+
+        <div class="list" id="rList"></div>
+      </section>
+
+      <!-- ================= 看两座城（车次罗盘） ================= -->
+      <section class="view" id="view-pair" role="tabpanel" aria-labelledby="tab-pair" hidden>
+        <p class="intro">
+          给出发地和目的地，再各给一个时间窗，列出所有对得上的车次。没有直达的会算换乘，标出在哪个站换、等多久。
+        </p>
+        <div class="chips trial-examples" id="examples" aria-label="试查路线">
+          <button class="chip" type="button" data-route="杭州东,上海站,1">市内接续 · 杭州东 → 上海站</button>
+          <button class="chip" type="button" data-route="北京南,鹤壁东,1">综合推荐 · 北京南 → 鹤壁东</button>
+          <button class="chip" type="button" data-route="长沙站,张家界西,1">同城换站 · 长沙站 → 张家界西</button>
+          <button class="chip" type="button" data-route="西安,昆明,2">换两次 · 西安 → 昆明</button>
+        </div>
+
+        <div class="group">
+          <div class="group-head"><span>行程</span></div>
+          <div class="group-body">
+            <div class="field place-field">
+              <label class="f-label" for="fromCity">始发地 <small class="scope" id="fromHint" aria-live="polite"></small></label>
+              <div class="place-row">
+                <input id="fromCity" type="text" list="cityList" placeholder="北京" autocomplete="off" />
+                <button class="place-btn" type="button" data-pick="from" aria-haspopup="dialog" aria-expanded="false" aria-label="选择始发地城市或车站">选择</button>
+              </div>
+              <div class="place-panel" id="fromPanel" role="dialog" aria-label="选择始发地" hidden></div>
+            </div>
+            <button class="swap-btn" id="swapBtn" type="button">对调 始发地 ↔ 目的地</button>
+            <div class="field place-field">
+              <label class="f-label" for="toCity">目的地 <small class="scope" id="toHint" aria-live="polite"></small></label>
+              <div class="place-row">
+                <input id="toCity" type="text" list="cityList" placeholder="上海" autocomplete="off" />
+                <button class="place-btn" type="button" data-pick="to" aria-haspopup="dialog" aria-expanded="false" aria-label="选择目的地城市或车站">选择</button>
+              </div>
+              <div class="place-panel" id="toPanel" role="dialog" aria-label="选择目的地" hidden></div>
+            </div>
+            <datalist id="cityList"></datalist>
+
+            <div class="row-2">
+              <div class="field">
+                <span class="f-label">出发时间</span>
+                <div class="range">
+                  <input type="time" id="depFrom" value="00:00" />
+                  <span class="dash">–</span>
+                  <input type="time" id="depTo" value="23:59" />
+                </div>
+              </div>
+              <div class="field">
+                <span class="f-label">到达时间</span>
+                <div class="range">
+                  <input type="time" id="arrFrom" value="00:00" />
+                  <span class="dash">–</span>
+                  <input type="time" id="arrTo" value="23:59" />
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="f-label" for="sort">排序</label>
+              <select id="sort" class="sel">
+                <option value="smart">综合推荐</option>
+                <option value="dep">发车最早</option>
+                <option value="arr">到达最早</option>
+                <option value="dur">用时最短</option>
+                <option value="tr">换乘最少</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label class="f-label" for="xPolicy">异站换乘</label>
+              <select class="sel" id="xPolicy">
+                <option value="all">允许换站，标注依据</option>
+                <option value="checked">排除无法估算的换站</option>
+                <option value="same">仅同站换乘</option>
+              </select>
+            </div>
+            <div class="field">
+              <div class="f-label guide-label"><span>车次字头</span><button type="button" class="guide-trigger" data-guide aria-haspopup="dialog">G、V 等字头怎么看？</button></div>
+              <div class="chips" id="typeChips" role="group" aria-label="按车次字头筛选"></div>
+            </div>
+            <div class="field">
+              <span class="f-label">上车星期 <span id="pairWeek" class="week-source"></span></span>
+              <div class="chips" id="dayChips" role="group" aria-label="按星期筛选">
+                <button class="chip on" type="button" data-d="0" aria-pressed="true">全部</button>
+                <button class="chip" type="button" data-d="1" aria-pressed="false">一</button>
+                <button class="chip" type="button" data-d="2" aria-pressed="false">二</button>
+                <button class="chip" type="button" data-d="3" aria-pressed="false">三</button>
+                <button class="chip" type="button" data-d="4" aria-pressed="false">四</button>
+                <button class="chip" type="button" data-d="5" aria-pressed="false">五</button>
+                <button class="chip" type="button" data-d="6" aria-pressed="false">六</button>
+                <button class="chip" type="button" data-d="7" aria-pressed="false">日</button>
+              </div>
+            </div>
+            <div class="field">
+              <span class="f-label">换乘</span>
+              <div class="chips" id="trChips" role="group" aria-label="换乘次数">
+                <button class="chip mini" type="button" data-tr="all">全选</button>
+                <button class="chip on" type="button" data-tr="0" aria-pressed="true">直达</button>
+                <button class="chip on" type="button" data-tr="1" aria-pressed="true">换 1 次</button>
+                <button class="chip" type="button" data-tr="2" aria-pressed="false">换 2 次</button>
+                <button class="chip" type="button" data-tr="3" aria-pressed="false">换 3 次</button>
+              </div>
+            </div>
+            <div class="field">
+              <span class="f-label">换乘缓冲</span>
+              <div class="chips" id="xgChips" role="group" aria-label="换乘缓冲">
+                <button class="chip" type="button" data-xg="cautious">保守 +15</button>
+                <button class="chip on" type="button" data-xg="normal" aria-pressed="true">标准</button>
+                <button class="chip" type="button" data-xg="rush">赶时间 −5</button>
+              </div>
+            </div>
+            <p class="f-hint">点输入框右侧「选择」：点城市＝全市，点「N 站」可勾选该市多个车站，也可以直接输入。可跨零点筛选。指定车站后，可在起终点城市内接续列车。换站需自行安排市内交通，余量按预估预留时间计算。</p>
+            <details class="rank-help"><summary>综合推荐与换站时间怎么算？</summary>
+              <p>按实际用时综合排序。每次换乘加 15 分，异站再加 30 分。余量不超过 5 分再加 25 分，6–14 分加 10 分。凌晨 0–6 点间候车累计满一小时，该次加 20 分。这些权重只用于推荐，显示的行程用时不变。</p>
+              <p>异站优先采用已配置的站对时间，其他站按两站直线距离估算，结果封顶 120 分；命中封顶的会标「120 分封顶，实际可能更久」。保守或赶时间档会调整预留时间，请核实实际交通。</p>
+            </details>
+          </div>
+        </div>
+
+        <div class="sumline">
+          <div class="sum-main">
+            <span class="sum-n" id="sumN">0</span>
+            <span class="sum-t" id="sumT">趟直达车次</span>
+          </div>
+          <div class="sum-tip" id="sumTip"></div>
+        </div>
+
+        <div id="list"></div>
+      </section>
+
+      <footer class="notes" id="notes">
+        <div class="group">
+          <div class="group-head"><span>说明</span></div>
+          <div class="group-body tight">
+            <div class="note"><b>怎么用</b>填始发地、目的地，再按需要收窄两个时间窗，留空即全天。城市名和车站名都能填——填「北京」会把北京、北京西、北京南、北京丰台一起找，填「北京站」只查北京站，填「北京南」或「北京南站」只查北京南站。也可以点输入框旁的「选择」：点城市表示全市，点「N 站」可勾选该市多个车站（站名之间用「、」分隔，例如「北京南、北京西」）。</div>
+            <div class="note"><b>车次号</b>同一趟车可能中途变号，输入任一已收录号码都能查经停。有区段资料时显示上车站的车次号，其余并列显示，具体以车票为准。</div>
+            <div class="note"><b>换乘</b>按站算接续时间：有站内换乘通道的大枢纽至少留 10 分钟、一般站 12 分钟、一天不到 30 趟的小站 25 分钟；同城换站按两站直线距离估：进出站 20 分钟 + 2.5 分钟/公里，北京/上海/广州/深圳再加 5，下限 45 分钟；按距离估算的结果封顶 120 分钟，命中封顶的会标出。北京朝阳↔北京西（实测约 90 分钟）、广州白云↔广州南这类用实测值覆盖模型。等车超过 6 小时的不列。换乘站后面标着「余 N 分」＝实际等待减掉最少接续时间，≤5 分标「紧」；顶上的「保守 / 标准 / 赶时间」是在这套基础值上再加 15 / 0 / −5 分钟。换 1 次按车次组合去重，默认精选最多 14 条，点中转城市可看更多。换 2 / 3 次按发车时间匹配可行前程，每种最多推荐 60 条。查全市时不在该市中转，指定车站时允许在该市的其他站接续列车。推荐结果可能不全。异站时间为估计值，出行前请核实交通与开行情况。</div>
+            <div class="note"><b>夜宿</b>发车在傍晚区间、到达在清晨区间、且跨过零点才算「在车上睡一晚」。夜宿指数＝发车时间 34% ＋ 抵达时间 40% ＋ 车上时长 26%。</div>
+            <div class="note"><b>数据</b>采用 12306 公开的计划时刻。网站每周采集连续七天，平日增量更新。点页首时间可查看本版采样日期。</div>
+            <div class="note"><b>票价</b>按折线里程与车种费率估算：高铁二等座 0.50 元/km、动车 0.45 元/km，普速按铁路递远递减票价表折算硬座。各线费率不同（秦沈、哈大偏低，京沪、京广偏高），误差约 ±30%（京沪、京广偏高，秦沈、哈大偏低），购票以 12306 为准。</div>
+            <div class="note"><b>声明</b>与 12306 无关联，不提供购票、余票查询，仅作出行参考。</div>
+          </div>
+          <div class="group-foot">
+            <span>数据 12306 公开时刻表 · 每日更新</span>
+            <span>AI 辅助开发 dsv4.1flash</span>
+          </div>
+        </div>
+      </footer>
+    </div>
+    <div class="tmodal" id="trainModal" hidden>
+      <div class="tm-mask" data-close></div>
+      <div class="tm-panel" role="dialog" aria-modal="true" aria-labelledby="tmTitle" tabindex="-1">
+        <div class="tm-head">
+          <div>
+            <b id="tmTitle">—</b>
+            <button type="button" class="guide-trigger" data-guide id="tmType" aria-haspopup="dialog">—</button>
+          </div>
+          <button class="tm-x" type="button" data-close aria-label="关闭">✕</button>
+        </div>
+        <div id="routeVersions" hidden></div>
+        <div class="tm-sub" id="tmRoute">—</div>
+        <div class="tm-codes" id="tmCodes" hidden></div>
+        <ol class="tm-stops" id="tmStops"></ol>
+        <div class="tm-foot">
+          <span id="tmCount">—</span>
+          <span class="tm-hint">时刻为运行图计划时刻</span>
+        </div>
+      </div>
+    </div>
+    <dialog id="mapNotice" aria-labelledby="noticeTitle" aria-describedby="noticeTip">
+      <form method="dialog">
+        <div class="guide-head"><strong>调图提醒 · 12 月 28 日</strong><button class="tm-x" aria-label="关闭提醒">×</button></div>
+        <div class="guide-body">
+          <h2 id="noticeTitle">部分车次改号，线路也有变化</h2>
+          <p id="noticeTip">查车前，请先在页首选好出行日期。同一个车次号，调图前后可能走不同线路。</p>
+          <div class="guide-update">
+            <b>以 C1151 次为例</b>
+            <div><span>12 月 27 日及以前</span>沈阳 → 赤峰</div>
+            <div><span>12 月 28 日起</span>佛山 → 深圳</div>
+          </div>
+          <p>实际开行情况请以铁路 12306 为准。</p>
+          <div class="notice-actions">
+            <button autofocus>我知道了</button>
+            <button type="button" id="previewMap">查看 12 月 28 日新图</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="prefixGuide" aria-labelledby="guideTitle">
+      <div class="guide-head">
+        <h2 id="guideTitle">看懂车次字头</h2>
+        <form method="dialog"><button class="tm-x" aria-label="关闭字头说明" autofocus>✕</button></form>
+      </div>
+      <div class="guide-body" tabindex="0">
+        <div class="guide-update">
+          <b>G 是高铁，V 是普速</b>
+          <p><strong>2026 年 11 月 25 日起</strong>，原普速 T 改用 N，原普速 K 和纯数字车次改用 V。数字也可能变，别只换字母找车。</p>
+          <p><strong>2026 年 12 月 28 日起</strong>，G、T、K 用于高速旅客列车。看到 T、K，先核对乘车日期和到发站。</p>
+        </div>
+        <div id="guideRows"></div>
+        <p class="guide-note">速度指新规下的最高运行时速，单位为公里/小时。比较行程快慢，请看实际用时。</p>
+        <p class="guide-note">途中变号也可能是同一趟车。例如 2026 年 12 月 25 日从上海虹桥始发的 D941，宁波上车看 D941，次日深圳北上车看 D944。请以车票为准。</p>
+        <a href="https://www.12306.cn/mormhweb/zxdt/202611/t20261105_46591.html?tab=t2" target="_blank" rel="noopener noreferrer">查看铁路 12306 改号公告 ↗</a>
+      </div>
+    </dialog>
+    <button class="totop" id="toTop" type="button" aria-label="回到顶部" hidden>↑</button>
+    <script src="search.js?v=2026122602"></script>
+    <script src="radar.js?v=2026122602"></script>
+    <script src="app.js?v=2026122602"></script>
+  </body>
+</html>
