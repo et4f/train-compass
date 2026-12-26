@@ -60,6 +60,13 @@ async function save(folder,dates) {
   console.log('七天共',index.length,'趟，非每日',index.filter(t=>t.days.length<7).length,'趟');
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
-  if (process.argv[2]==='--dates') console.log(JSON.stringify(weekDates()));
+  if (process.argv[2]==='--dates') {
+    const start=process.env.WEEK_START;
+    if (start && (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !Number.isFinite(Date.parse(start)) ||
+        new Date(start).toISOString().slice(0,10)!==start)) throw Error('起始日期无效');
+    const days=weekDates(start?Date.parse(start):undefined);
+    if (days[0]<'20261228' && days.at(-1)>='20261228') throw Error('请按调图日期分批采集');
+    console.log(JSON.stringify(days));
+  }
   else await save(process.argv[2],JSON.parse(process.argv[3]));
 }

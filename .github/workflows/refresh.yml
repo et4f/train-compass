@@ -13,6 +13,10 @@ on:
     - cron: '17 0 * * 1'
   workflow_dispatch:
     inputs:
+      start:
+        description: 周抓起始日期 YYYY-MM-DD，默认北京时间今天
+        type: string
+        required: false
       weekly:
         description: 从北京时间今天起，重新采集连续七天
         type: boolean
@@ -38,13 +42,15 @@ jobs:
           node-version: '22'
       - run: node scripts/test-week.mjs
       - id: week
+        env:
+          WEEK_START: ${{ inputs.start }}
         run: echo "dates=$(node scripts/crawl/week-index.mjs --dates)" >> "$GITHUB_OUTPUT"
 
   collect:
     needs: plan
     if: needs.plan.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 230
     permissions:
       contents: read
     strategy:
@@ -144,7 +150,9 @@ jobs:
         run: node scripts/crawl/02-fetch-schedules.mjs
 
       - name: 合成数据集
-        run: node scripts/crawl/03-build.mjs
+        run: |
+          node scripts/crawl/03-build.mjs
+          node -e "const d=require('./data/app.json');if(d.meta.baseDate>='20261228' && (!d.previous || d.meta.effectiveFrom!=='2026-12-28'))throw Error('未隔离新旧运行图')"
 
       - name: 换乘时间复核与坐标审计
         run: node scripts/geo-check.mjs

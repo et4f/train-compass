@@ -57,7 +57,7 @@ function dateStr(offset) {
 }
 
 async function getJSON(url) {
-  let backoff = 1500;
+
   for (let i = 0; i < 6; i++) {
     const wait = MIN_GAP - (Date.now() - lastHit);
     if (wait > 0) await sleep(wait);
@@ -72,17 +72,16 @@ async function getJSON(url) {
       return await r.json();
     } catch (e) {
       if (i === 5) throw e;
-      if (WEEK_DIR && /RATE/.test(e.message)) {
+      if (/RATE/.test(e.message)) {
         // 周抓从当前关键词续跑，不重复请求已经成功的分支。
-        const minutes = Math.min(10 * (i + 1), 30);
-        console.warn('周抓限流，暂停 ' + minutes + ' 分钟');
+        const minutes = [3, 7, 10, 20, 30][i];
+        console.warn('索引限流，暂停 ' + minutes + ' 分钟');
         await sleep(minutes * 60000);
         continue;
       }
-      // 限流（RATE 403/429）：请求节奏问题，短退避即可。
       // 其余（fetch failed 断连 / 超时 / HTTP 5xx）：网络层故障，通常是
       // 分钟级事件，500ms 急速重试只会全撞墙——指数退避到 90 秒。
-      const wait = /RATE/.test(e.message) ? backoff * (i + 1) : Math.min(3000 * 2.5 ** i, 90000);
+      const wait = Math.min(3000 * 2.5 ** i, 90000);
       console.warn(`    ! ${e.message}，${wait}ms 后重试`);
       await sleep(wait);
     }
@@ -116,7 +115,7 @@ async function crawlDay(date, bucket) {
       await crawl(t);
       if (WEEK_DIR) console.log(date, t, '累计', bucket.size);
     } catch (e) {
-      if (WEEK_DIR && /RATE/.test(e.message)) throw e;
+      if (/RATE/.test(e.message)) throw e;
       // 撞上限流冷却 60 秒；网络层断连（fetch failed）冷却 180 秒——
       // Runner 出口断连是分钟级事件，60 秒往往不够，冷却完还是死循环。
       const cool = /RATE/.test(e.message) ? 60000 : 180000;
