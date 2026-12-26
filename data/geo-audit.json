@@ -1,16 +1,68 @@
 {
   "summary": {
-    "pairs": 22491,
+    "pairs": 22529,
     "manual": 15,
     "model": 22379,
-    "missing": 46,
+    "missing": 84,
     "suspect": 51,
     "over500": 53,
     "modelAtCap": 14597,
-    "missingStations": 7,
+    "missingStations": 18,
     "suspectStations": 2
   },
   "stations": [
+    {
+      "code": "U:黄骅港",
+      "name": "黄骅港",
+      "city": "沧州",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 11,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:武邑",
+      "name": "武邑",
+      "city": "武邑",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 11,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:黄骅南",
+      "name": "黄骅南",
+      "city": "黄骅",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 9,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:阜城南",
+      "name": "阜城南",
+      "city": "阜城",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 9,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
     {
       "code": "U:遥墙机场",
       "name": "遥墙机场",
@@ -19,6 +71,71 @@
       "median": null,
       "neighbors": [],
       "stops": 8,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:黄骅东",
+      "name": "黄骅东",
+      "city": "黄骅",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 7,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:泊头西",
+      "name": "泊头西",
+      "city": "泊头",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 7,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:泊头东",
+      "name": "泊头东",
+      "city": "泊头",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 6,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:巴润别立",
+      "name": "巴润别立",
+      "city": "银川",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 6,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:巴彦浩特",
+      "name": "巴彦浩特",
+      "city": "银川",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 6,
       "status": "missing",
       "reasons": [
         "缺少有效坐标"
@@ -71,6 +188,32 @@
       "median": null,
       "neighbors": [],
       "stops": 6,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:沧州东",
+      "name": "沧州东",
+      "city": "沧州",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 5,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:交河",
+      "name": "交河",
+      "city": "泊头",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 5,
       "status": "missing",
       "reasons": [
         "缺少有效坐标"
