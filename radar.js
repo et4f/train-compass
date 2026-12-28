@@ -186,21 +186,27 @@
             // 非全周开行的车要把「星期几」带上，全选日期时才不会像凭空出现
             m: Array.isArray(t.m) && t.m.length && t.m.length < 7 ? t.m.slice() : null,
           };
-          const cur = byCity.get(otherCity);
-          if (!cur) byCity.set(otherCity, [rec]);
-          else if (!cur.some((x) => x.trainNo === rec.trainNo)) cur.push(rec);
+          // 同一车次按内部编号计一趟，保留符合时间窗的其他区间。
+          if (!byCity.has(otherCity)) byCity.set(otherCity, new Map());
+          const services = byCity.get(otherCity);
+          if (!services.has(rec.trainNo)) services.set(rec.trainNo, []);
+          services.get(rec.trainNo).push(rec);
         }
       }
     }
 
-    const groups = [...byCity.entries()].map(([c, trains]) => {
+    const groups = [...byCity.entries()].map(([c, services]) => {
+      const trains = [...services.values()].map(([first,...others])=>({...first,others}));
       trains.sort((a, b) => b.score - a.score || a.dur - b.dur);
-      return { city: c, trains, best: trains[0] };
+      const routes = trains.flatMap(t=>[t,...t.others]);
+      const stations = [...new Set(routes.map(t=>fromMode?t.toSt:t.fromSt))].map(s=>s+'站').join('、');
+      const fastest = Math.min(...routes.map(t=>t.dur));
+      return { city: c, trains, best: trains[0], stations, fastest };
     });
 
     const cmp = {
       score: (a, b) => b.best.score - a.best.score || a.best.dur - b.best.dur,
-      dur: (a, b) => a.best.dur - b.best.dur || b.best.score - a.best.score,
+      dur: (a, b) => a.fastest - b.fastest || b.best.score - a.best.score,
       dep: (a, b) => a.best.dep - b.best.dep || b.best.score - a.best.score,
       city: (a, b) => a.city.localeCompare(b.city, 'zh-Hans-CN'),
     }[R.sort];
@@ -209,7 +215,7 @@
     renderList(groups, fromMode, missed);
     drawMap(groups, fromMode);
 
-    refreshBar(R.city, '出发地');
+    refreshBar(R.city, fromMode ? '出发地' : '目的地');
   }
 
   /* 这天不开的车：给一句解释，免得用户以为查漏了这趟车 */
@@ -226,6 +232,17 @@
   }
 
   /* ---------------- 列表 ---------------- */
+  function trainRow(t) {
+    return `<div class="rtrain" data-train="${esc(t.code)}" title="点开看经停">
+      <span class="rc-code">${esc(t.label).split('/').join('/<wbr>')}</span>
+      <span class="rc-stop"><span class="rc-time">${hhmm(t.dep)}</span><span class="rc-from">${esc(t.fromSt)}站</span></span>
+      <span class="rc-arrow">→</span>
+      <span class="rc-stop"><span class="rc-time">${hhmm(t.arr)}</span><span class="rc-to">${esc(t.toSt)}站</span></span>
+      <span class="rc-meta">${durText(t.dur)} · ${esc(prefixName(t.type) || t.type)}${fareBit(t)}</span>
+      ${t.m ? `<span class="rc-day" title="这趟车只在以下星期开行">每周${t.m.map((w) => '一二三四五六日'[w - 1]).join('')}</span>` : ''}
+    </div>`;
+  }
+
   function renderList(groups, fromMode, missed) {
     const total = groups.reduce((n, g) => n + g.trains.length, 0);
     const hint = missed && missed.size ? weekdayHint(missed) : '';
@@ -241,28 +258,20 @@
     box.innerHTML = hint + groups
       .slice(0, 60)
       .map((g) => {
-        const rows = g.trains
-          .slice(0, 4)
-          .map(
-            (t) => `<div class="rtrain" data-train="${esc(t.code)}" title="点开看经停">
-              <span class="rc-code">${esc(t.label).split('/').join('/<wbr>')}</span>
-              <span class="rc-time">${hhmm(t.dep)}</span>
-              <span class="rc-arrow">→</span>
-              <span class="rc-time">${hhmm(t.arr)}</span>
-              <span class="rc-meta">${durText(t.dur)} · ${esc(prefixName(t.type) || t.type)}${fareBit(t)}</span>
-              ${t.m ? `<span class="rc-day" title="这趟车只在以下星期开行">每周${t.m.map((w) => '一二三四五六日'[w - 1]).join('')}</span>` : ''}
-            </div>`
-          )
-          .join('');
+        const rows = g.trains.map(t=>trainRow(t)+(t.others.length
+          ? `<details class="rc-more"><summary>${esc(t.label)} 另有 ${t.others.length} 组上下车站</summary>${t.others.map(trainRow).join('')}</details>`
+          : ''));
+        const extra = rows.length>4 ? `<details class="rc-more"><summary>其余 ${rows.length-4} 趟车</summary>${rows.slice(4).join('')}</details>` : '';
         return `<div class="rcard" data-city="${esc(g.city)}">
           <div class="rc-top">
             <span class="rc-city">${esc(g.city)}</span>
-            <span class="rc-n">${g.trains.length} 趟</span>
+            <span class="rc-stations"><span>${fromMode?'到站':'出发站'}</span> ${esc(g.stations)}</span>
+          </div>
+          <div class="rc-sub"><span class="rc-n">${g.trains.length} 趟 · 最快 ${durText(g.fastest)}</span>
             <span class="rc-wx" data-wx="${esc(g.city)}" hidden></span>
           </div>
-          <div class="rc-sub">${esc(g.best.fromSt)} → ${esc(g.best.toSt)} · 最快 ${durText(g.best.dur)}</div>
           <div class="rc-score">${g.best.score}<small>${labelOf(g.best.score)}</small></div>
-          <div class="rc-trains" style="grid-column:1/-1">${rows}</div>
+          <div class="rc-trains">${rows.slice(0,4).join('')}${extra}</div>
         </div>`;
       })
       .join('');
@@ -358,9 +367,9 @@
       const hit = el('circle', {
         class: 'dot-hit', cx: p[0], cy: p[1], r: 22,
         'data-city': gr.city, tabindex: '0', role: 'button',
-        'aria-label': `${gr.city}，${gr.trains.length} 趟车，点一下看详情`,
+        'aria-label': `${gr.city}，${fromMode?'到站':'出发站'}${gr.stations}，${gr.trains.length} 趟车，点一下看详情`,
       });
-      hit.appendChild(el('title', {})).textContent = `${gr.city}（${gr.trains.length} 趟）`;
+      hit.appendChild(el('title', {})).textContent = `${gr.city} · ${gr.stations}（${gr.trains.length} 趟）`;
       const dot = el('circle', { class: 'dot', cx: p[0], cy: p[1], r: 9, 'data-city': gr.city, 'aria-hidden': 'true' });
       dots.appendChild(hit);
       dots.appendChild(dot);
@@ -691,6 +700,7 @@
     });
 
     $('#rList').addEventListener('click', (e) => {
+      if (e.target.closest('summary')) return;
       const card = e.target.closest('.rcard');
       if (!card) return;
       pickCity(card.dataset.city);

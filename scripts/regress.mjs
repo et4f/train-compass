@@ -123,6 +123,36 @@ try {
   await cdp.send('Page.enable');
   await cdp.send('Runtime.enable');
 
+  if (process.argv.includes('--radar')) {
+    const verify=async(label,expr)=>{if(!await cdp.eval(expr))throw Error(label);console.log('通过',label)};
+    await cdp.send('Emulation.setDeviceMetricsOverride',{width:375,height:812,deviceScaleFactor:1,mobile:true});
+    await cdp.send('Page.navigate',{url:(process.env.FILE||BASE+'/index.html')+'?tab=city&rcity=上海'});
+    for(let i=0;i<160;i++){await sleep(350);if(await cdp.eval("!!document.querySelector('#rList .rcard')"))break;}
+    await cdp.eval("document.querySelector('#mapNotice')?.close()");
+    const card="document.querySelector('.rcard[data-city=抚州]')";
+    console.log(await cdp.eval(card+"?.innerText"));
+    await verify('城市标题显示实际到站',card+".querySelector('.rc-stations').textContent.includes('到站 东乡站')");
+    await verify('上海松江到东乡',card+".querySelector('[data-train=V67] .rc-from').textContent==='上海松江站' && "+card+".querySelector('[data-train=V67] .rc-to').textContent==='东乡站'");
+    const checkRows="Array.from(document.querySelectorAll('.rtrain')).every(r=>r.querySelector('.rc-from')&&r.querySelector('.rc-to'))";
+    await verify('逐趟站名与移动宽度',checkRows+" && document.documentElement.scrollWidth<=375");
+    await cdp.eval(card+".scrollIntoView({block:'center',behavior:'instant'})");
+    if(process.env.SHOTS){
+      await sleep(350);
+      const pic=await cdp.send('Page.captureScreenshot',{format:'png'});
+      writeFileSync(join(process.env.SHOTS,'radar-test.png'),Buffer.from(pic.data,'base64'));
+    }
+    const nc="document.querySelector('.rcard[data-city=南昌]')";
+    await verify('同一车次多个到站',nc+".querySelectorAll('[data-train=V67]').length===2 && "+nc+".querySelector('.rc-stations').textContent.includes('南昌站')");
+    await cdp.eval(nc+".querySelector('details [data-train=V67]').closest('details').querySelector('summary').click()");
+    await verify('同车区间可展开',nc+".querySelector('details[open] [data-train=V67] .rc-to').textContent==='南昌站'");
+    await cdp.eval(card+".querySelector('.rc-to').click()");
+    await verify('站名能打开经停表',"!document.querySelector('#trainModal').hidden && document.querySelector('#tmTitle').textContent.includes('V67')");
+    await cdp.eval("closeTrain();document.querySelector('#cityMode [data-m=to]').click()");
+    await verify('反查标明出发站',checkRows+" && document.querySelector('.rc-stations').textContent.includes('出发站') && document.querySelector('#wxbar').textContent.includes('目的地')");
+    await cdp.send('Emulation.setDeviceMetricsOverride',{width:1200,height:900,deviceScaleFactor:1,mobile:false});
+    await verify('桌面布局',"document.documentElement.scrollWidth<=1200");
+  }
+
   if (process.argv.includes('--cutover')) {
     const verify=async(label,expr)=>{if(!await cdp.eval(expr))throw Error(label);console.log('通过',label)};
     await cdp.send('Emulation.setDeviceMetricsOverride',{width:375,height:812,deviceScaleFactor:1,mobile:true});
@@ -145,7 +175,7 @@ try {
     await sleep(2000);
     await verify('日期控件换图',"DATA.meta.window.to==='2026-12-27' && !document.querySelector('#view-city').hidden && travelDate==='2026-12-27'");
   }
-  for (const [from, to, tr] of (process.argv.includes('--cutover') ? [] : CASES)) {
+  for (const [from, to, tr] of (process.argv.includes('--cutover') || process.argv.includes('--radar') ? [] : CASES)) {
     const url = `${process.env.FILE || BASE + '/index.html'}?tab=pair&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&${tr}&sort=dur`;
     await cdp.send('Page.navigate', { url });
 
@@ -275,6 +305,8 @@ try {
 const file = 'data/regress-baseline.json';
 if (process.exitCode) {
   console.error('测试未完成，未保存基线');
+} else if (process.argv.includes('--radar')) {
+  console.log('看一座城回归通过');
 } else if (process.argv.includes('--cutover')) {
   console.log('调图回归通过');
 } else if (process.argv.includes('--save')) {

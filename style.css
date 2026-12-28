@@ -969,6 +969,8 @@ input[type="time"]:focus,
 
 .rc-top {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 3px;
   align-items: baseline;
   gap: var(--gap-3);
   min-width: 0;
@@ -1007,7 +1009,19 @@ input[type="time"]:focus,
   color: var(--label-2);
 }
 
+.rc-stations {
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--label);
+  overflow-wrap: anywhere;
+}
+.rc-stations > span { color:var(--label-2); font-size:12px; font-weight:400; }
 .rc-sub {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:4px 10px;
   font-size: 12px;
   color: var(--label-3);
 }
@@ -1898,7 +1912,17 @@ button.more { justify-self:center; align-self:center; }
   font-weight: 600;
 }
 .leg em, .rtrain .rc-code { white-space: normal; text-align: center; }
-.rtrain { flex-wrap: wrap; }
+.rtrain { flex-wrap: wrap; row-gap: 5px; }
+.rc-stop { display:grid; gap:3px; min-width:68px; max-width:36%; overflow-wrap:anywhere; }
+.rc-from, .rc-to { font-size:13px; line-height:1.35; color:var(--label-2); }
+.rc-more > summary { color:var(--tint); font-size:13px; padding:9px 0; cursor:pointer; }
+.rc-more .rtrain { background:var(--fill-2); padding-inline:8px; }
+@media(max-width:650px){
+  .rtrain .rc-meta { margin-left:0; flex-basis:100%; white-space:normal; line-height:1.5; }
+  .rtrain .rc-day { margin-left:0; }
+  .rc-stop { min-width:0; flex:1; max-width:none; }
+  .rtrain .rc-code { width:44px; }
+}
 @media (max-width: 600px) {
   .leg em, .rtrain .rc-code { max-width: 44px; }
   .tm-stops .stop-code { display: block; margin-left: 0; }

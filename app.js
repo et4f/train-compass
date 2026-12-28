@@ -1362,7 +1362,7 @@ function getDeepWorker() {
       const url = URL.createObjectURL(new Blob([window.__ROUTER_WORKER__], {type:'text/javascript'}));
       try { deepWorker = new Worker(url); } finally { URL.revokeObjectURL(url); }
     } else {
-      deepWorker = new Worker('worker-deep.js?v=2026122804');
+      deepWorker = new Worker('worker-deep.js?v=2026122805');
     }
     const instance=deepWorker;
     const failed = (reason) => {
@@ -1708,6 +1708,7 @@ function bindTrainDialog() {
   // 键盘：Enter / 空格 触发可点元素
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.target.closest('.rcard summary')) return;
     const el = e.target.closest('.rcard, .rtrain, [data-train]');
     if (!el || el.tagName === 'A' || el.tagName === 'BUTTON') return;
     e.preventDefault();
