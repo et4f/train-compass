@@ -32,6 +32,7 @@ permissions:
 concurrency:
   group: refresh
   cancel-in-progress: false
+  queue: max
 
 jobs:
   plan:
@@ -74,7 +75,12 @@ jobs:
         env:
           WEEK_DIR: week-index
           DAY: ${{ matrix.date }}
-        run: node scripts/crawl/01-fetch-index.mjs "$DAY"
+        run: |
+          if ! node scripts/crawl/01-fetch-index.mjs "$DAY"; then
+            echo "::warning::$DAY 首轮失败，十分钟后仅重试这一天"
+            sleep 600
+            node scripts/crawl/01-fetch-index.mjs "$DAY"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: day-${{ matrix.date }}
@@ -88,7 +94,7 @@ jobs:
     if: >-
       always() && !cancelled() &&
       ((needs.plan.result == 'skipped' && needs.collect.result == 'skipped') ||
-       (needs.plan.result == 'success' && needs.collect.result == 'success'))
+       (needs.plan.result == 'success' && (needs.collect.result == 'success' || needs.collect.result == 'failure')))
     runs-on: ubuntu-latest
     timeout-minutes: 240
 
@@ -136,14 +142,15 @@ jobs:
           done
 
       - uses: actions/download-artifact@v4
-        if: needs.collect.result == 'success'
+        if: needs.plan.result == 'success'
         with:
           pattern: day-*
           merge-multiple: true
           path: week-index
       - name: 校验并汇总逐日清单
-        if: needs.collect.result == 'success'
+        if: needs.plan.result == 'success'
         env:
+          ALLOW_PARTIAL: ${{ needs.collect.result == 'failure' }}
           DATES: ${{ needs.plan.outputs.dates }}
         run: node scripts/crawl/week-index.mjs week-index "$DATES"
 

@@ -22,6 +22,15 @@ assert.throws(()=>combine(dates,days.toReversed()),/日期/);
 for (const [bad,err] of [[[],/数量/],[[...rows,rows[0]],/重复/],[[...rows,{...extra,from:'异站'}],/起终点/]]) {
   assert.throws(()=>combine(dates,[...days.slice(0,6),{date:dates[6],rows:bad}]),err);
 }
+const gap=days.with(1,null);
+assert.throws(()=>combine(dates,gap),/缺日/);
+const recovered=combine(dates,gap,true);
+assert.equal(recovered.daily.size,6);
+assert.equal(recovered.daily.has('2026-12-30'),false);
+assert.deepEqual(recovered.index.at(-1).days,[3,6]);
+assert.equal(recovered.index.at(-1).next.departDate,'2027-01-04');
+assert.throws(()=>combine(dates,dates.map(()=>null),true),/缺日/);
+assert.throws(()=>combine(dates,gap.with(3,{date:dates[3],rows:[]}),true),/数量/);
 const extended=weekDates(Date.UTC(2026,11,28),22);
 assert.equal(extended.at(-1),'20270118');
 const multi=combine(extended,extended.map((date,i)=>({date,rows:i===21?[...rows,extra]:rows})));

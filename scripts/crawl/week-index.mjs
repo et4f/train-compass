@@ -10,12 +10,16 @@ export const weekDates = (start=Date.now()+8*3600000,count=7) => {
 };
 const iso = d=>d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6);
 
-export function combine(dates, batches) {
+export function combine(dates, batches,partial=false) {
   if (dates.length<7 || dates.length>22 || dates.length!==batches.length || !dates.every(d=>/^\d{8}$/.test(d)) ||
       weekDates(Date.parse(iso(dates[0])),dates.length).some((d,i)=>d!==dates[i])) throw Error('需要连续多日');
   const merged = new Map(), daily = new Map();
-  const min = Math.max(8000, ...batches.map(b=>b.rows.length*0.7));
-  for (const [i,{date,rows}] of batches.entries()) {
+  const received=batches.filter(b=>b!==null);
+  if (!received.length || (!partial && received.length!==dates.length)) throw Error('缺日或没有有效采样');
+  const min = Math.max(8000, ...received.map(b=>b.rows.length*0.7));
+  for (const [i,batch] of batches.entries()) {
+    if (batch===null) continue; // 保持原日期偏移，不把缺失日记成停运
+    const {date,rows}=batch;
     if (date!==dates[i] || !Array.isArray(rows) || rows.length<min)
       throw Error('周抓日期或数量异常 '+date+' '+rows.length);
     const ids = new Set();
@@ -41,11 +45,27 @@ export function combine(dates, batches) {
 }
 
 async function save(folder,dates) {
+  const partial=process.env.ALLOW_PARTIAL==='true';
+  const missing=new Set();
   const batches=await Promise.all(dates.map(async d=>{
     if (!/^\d{8}$/.test(d)) throw Error('日期非法');
-    return JSON.parse(await fs.readFile(path.join(folder,d+'.json'),'utf8'));
+    let raw;
+    try { raw=await fs.readFile(path.join(folder,d+'.json'),'utf8'); }
+    catch(e) {
+      if (!partial || e.code!=='ENOENT') throw e;
+      missing.add(d);
+      return null;
+    }
+    const batch=JSON.parse(raw);
+    if (!batch) throw Error('损坏的采样 '+d);
+    return batch;
   }));
-  const {daily,index}=combine(dates,batches);
+  const {daily,index}=combine(dates,batches,partial);
+  if (missing.size) {
+    const msg='本次通过 '+daily.size+'/'+dates.length+' 天，保留历史样本或留空的日期 '+[...missing].sort().join('、');
+    console.warn('::warning::'+msg);
+    if (process.env.GITHUB_STEP_SUMMARY) await fs.appendFile(process.env.GITHUB_STEP_SUMMARY,msg+'\n');
+  }
   const history=path.join(DATA,'history','daily');
   await fs.mkdir(history,{recursive:true});
   for (const [d,ids] of daily) {
@@ -53,13 +73,14 @@ async function save(folder,dates) {
     console.log(d,ids.length,'趟');
   }
   // 留下已通过整批校验的日期，后续不完整的日采样不能替换整周星期依据。
-  await fs.writeFile(path.join(DATA,'history','weekly.json'),JSON.stringify([...daily.keys()].slice(0,7)));
+  if (dates.slice(0,7).every(d=>daily.has(iso(d))))
+    await fs.writeFile(path.join(DATA,'history','weekly.json'),JSON.stringify(dates.slice(0,7).map(iso)));
   await fs.writeFile(path.join(DATA,'index.json'),JSON.stringify(index));
   // 周采样可用于星期；不把公开搜索结果当成完整的逐日售票数据。
   await fs.writeFile(path.join(DATA,'index-base.json'),JSON.stringify({
     baseDate:dates[0],days:dates.length,complete:false,codeSchema:1
   }));
-  console.log(dates.length+' 天共',index.length,'趟，非每日',index.filter(t=>t.days.length<dates.length).length,'趟');
+  console.log(daily.size+' 天共',index.length,'趟，非每日',index.filter(t=>t.days.length<dates.length).length,'趟');
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   if (process.argv[2]==='--dates') {
