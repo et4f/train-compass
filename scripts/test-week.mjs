@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {combine,weekDates} from './crawl/week-index.mjs';
+import {combine,weekDates,updatePending} from './crawl/week-index.mjs';
 const dates=weekDates(Date.UTC(2026,11,29));
 assert.deepEqual(dates,['20261229','20261230','20261231','20270101','20270102','20270103','20270104']);
 const rows=Array.from({length:8000},(_,i)=>({trainNo:'id'+i,code:'G'+i,codes:['G'+i],from:'甲',to:'乙'}));
@@ -22,6 +22,9 @@ assert.throws(()=>combine(dates,days.toReversed()),/日期/);
 for (const [bad,err] of [[[],/数量/],[[...rows,rows[0]],/重复/],[[...rows,{...extra,from:'异站'}],/起终点/]]) {
   assert.throws(()=>combine(dates,[...days.slice(0,6),{date:dates[6],rows:bad}]),err);
 }
+assert.deepEqual(updatePending(['20270110',dates[1],dates[3]],dates,new Set([dates[3],dates[5]])),
+  ['20270110',dates[3],dates[5]]);
+assert.deepEqual(updatePending(dates,dates,new Set()),[]);
 const gap=days.with(1,null);
 assert.throws(()=>combine(dates,gap),/缺日/);
 const recovered=combine(dates,gap,true);

@@ -56,13 +56,21 @@ function snapshotInfo(meta,now=Date.now()) {
   const win=meta.window;
   const valid=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s));
   const hasWindow=valid(win?.from) && valid(win?.to) && win.from<=win.to;
-  const range=hasWindow ? compactDate(win.from,today)+(win.from===win.to?'':'–'+compactDate(win.to,today)) : '';
+  const span=(a,b)=>compactDate(a,today)+(a===b?'':'–'+compactDate(b,today));
+  const ranges=[];
+  for (const d of meta.sampleDates||[]) {
+    const prev=ranges.at(-1);
+    if (prev && Date.parse(d)-Date.parse(prev[1])===86400000) prev[1]=d;
+    else ranges.push([d,d]);
+  }
+  const range=ranges.length?ranges.map(([a,b])=>span(a,b)).join('、'):hasWindow?span(win.from,win.to):'';
   const clock=stamp?stamp.slice(11,16):'';
   const short=stamp?compactDate(stamp.slice(0,10),today)+' '+clock:'';
   const full=stamp?stamp.slice(0,10).replaceAll('-','/')+' '+clock:'';
   let warning='';
   if (hasWindow && today>win.to) warning='开行样本截至 '+compactDate(win.to,today)+'，请到 12306 核对最新时刻。';
   else if (hasWindow && today<win.from) warning='今天不在采样范围内，行程按星期推算。';
+  else if (meta.sampleDates && !meta.sampleDates.includes(today)) warning='今天暂无采样，按星期推算。';
   else if (stamp && now-time>=48*3600000) warning='本版时刻表已超过两天，请到 12306 核对实际开行情况。';
   return {today,short,full,range,warning};
 }
@@ -570,20 +578,25 @@ function changeDate(date) {
   u.searchParams.delete('train');
   location.assign(u.href);
 }
-// 按上车日附近的七天推算，给跨夜始发和后续换乘各留三天。
+// 每个星期几取离出行日期最近的可用样本，缺日不能导致后面的日期错位。
 function applySamples(active,date) {
   if (!active.samples) return;
   const {dates,masks}=active.samples;
   active.meta.window={from:dates[0],to:dates.at(-1)};
-  const i=dates.indexOf(date);
-  if (i<0) return;
-  const start=Math.max(0,Math.min(i-3,dates.length-7));
-  const weekdays=dates.slice(start,start+7).map(d=>new Date(d).getUTCDay()||7);
+  active.meta.sampleDates=dates;
+  if (!dates.includes(date)) return;
+  const nearest=new Map();
+  const distance=d=>Math.abs(Date.parse(d)-Date.parse(date));
+  dates.forEach((d,i)=>{
+    const wd=new Date(d).getUTCDay()||7;
+    if (!nearest.has(wd) || distance(d)<distance(dates[nearest.get(wd)])) nearest.set(wd,i);
+  });
+  if (nearest.size!==7) return;
   active.trains=active.trains.filter(t=>{
     const mask=masks[t.n];
     if (mask===0) return true; // 未观测到底稿车，沿用原有星期推算
     if (mask===undefined) { delete t.m; return true; }
-    const days=weekdays.filter((_,j)=>mask & (1<<(start+j)));
+    const days=[...nearest.keys()].filter(wd=>mask & (1<<nearest.get(wd)));
     if (!days.length) return false;
     if (days.length===7) delete t.m;
     else t.m=days.sort((a,b)=>a-b);
@@ -608,8 +621,9 @@ function selectEdition(pack) {
   $('#todayMap').onclick=()=>changeDate('');
   const w=active.meta.window;
   const estimated=travelDate && (travelDate<w.from || travelDate>w.to);
+  const missing=travelDate && active.samples && !active.samples.dates.includes(travelDate);
   $('#editionNote').textContent=(edition==='previous'?'12 月 27 日及以前 · 旧图':'12 月 28 日起 · 新图')+
-    (estimated?' · 超出样本，按星期推算':travelDate?' · 按上车星期筛选':' · 未选日期，显示本图各星期的车次')+
+    (estimated?' · 超出样本，按星期推算':missing?' · 当天暂无样本，按星期推算':travelDate?' · 按上车星期筛选':' · 未选日期，显示本图各星期的车次')+
     '。跨调图日的夜车和换乘请核对 12306。';
   return active;
 }
@@ -1323,7 +1337,7 @@ function getDeepWorker() {
       const url = URL.createObjectURL(new Blob([window.__ROUTER_WORKER__], {type:'text/javascript'}));
       try { deepWorker = new Worker(url); } finally { URL.revokeObjectURL(url); }
     } else {
-      deepWorker = new Worker('worker-deep.js?v=2026122801');
+      deepWorker = new Worker('worker-deep.js?v=2026122802');
     }
     const instance=deepWorker;
     const failed = (reason) => {

@@ -44,6 +44,13 @@ for(const i of [0,21]) {
   assert.deepEqual(pack.trains,[i?{n:'late',m:[1,7]}:{n:'early',m:[1]},{n:'all'},{n:'unknown',m:[2]}]);
   assert.equal(pack.meta.window.to,'2027-01-18');
 }
+const sparse=example();
+sparse.samples.dates=dates.filter((_,i)=>i!==6 && i!==7);
+sparse.samples.masks.late=1<<19;
+ui.applySamples(sparse,dates[21]);
+assert.deepEqual(sparse.trains[0],{n:'late',m:[1]});
+assert.equal(ui.snapshotInfo(sparse.meta,Date.parse('2027-01-04')).range,'2026/12/28–01/02、01/05–01/18');
+assert.match(ui.snapshotInfo(sparse.meta,Date.parse('2027-01-04')).warning,/暂无采样/);
 const snapshot={generated:'2026-12-26T18:03:40Z',window:{from:'2026-12-21',to:'2026-12-27'}};
 const lastDay=ui.snapshotInfo(snapshot,Date.parse('2026-12-27T15:59:59Z'));
 assert.equal(lastDay.short,'12/27 02:03');

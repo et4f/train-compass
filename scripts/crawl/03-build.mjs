@@ -180,13 +180,13 @@ async function loadWeekMask() {
     lists.has(iso) && Date.parse(iso)-Date.parse(dates[0])===i*86400000);
   if (!consecutive(trusted) && consecutive(weekly)) trusted=weekly;
   const dates = trusted;
-  // 只保留连续、完整的同一张运行图内的样本。按日期选取相应的七日窗口。
+  // 每日独立校验。缺日不占位，不截断后面已通过校验的样本。
   const samples=[];
   if (consecutive(dates) && dates[0]>='2026-12-28') {
     for (const date of sorted.filter(d=>d>=dates[0])) {
       const ids=lists.get(date);
-      if (Date.parse(date)-Date.parse(dates[0])!==samples.length*86400000 ||
-          ids.length<Math.max(8000,max*0.7) || samples.length>=22) break;
+      if (samples.length>=22) break;
+      if (ids.length<Math.max(8000,max*0.7)) continue;
       samples.push({date,ids});
     }
   }

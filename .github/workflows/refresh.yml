@@ -161,6 +161,12 @@ jobs:
       - name: 抓经停时刻表
         run: node scripts/crawl/02-fetch-schedules.mjs
 
+      - name: 增量任务顺带补抓一个未完成日期
+        if: needs.collect.result == 'skipped'
+        timeout-minutes: 80
+        continue-on-error: true
+        run: node scripts/crawl/week-index.mjs --repair repair-index
+
       - name: 合成数据集
         run: |
           node scripts/crawl/03-build.mjs

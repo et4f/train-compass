@@ -1,6 +1,8 @@
 // 周抓按北京时间确定一次日期，跨午夜、重试均沿用这一批的日期。
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {pathToFileURL} from 'node:url';
 const DATA = path.resolve(import.meta.dirname, '../../data');
 const day = 86400000;
@@ -44,6 +46,43 @@ export function combine(dates, batches,partial=false) {
   return {daily,index:[...merged.values()]};
 }
 
+const pendingFile=path.join(DATA,'history','pending.json');
+async function pendingDates() {
+  const saved=await fs.readFile(pendingFile,'utf8').then(JSON.parse).catch(e=>{
+    if (e.code==='ENOENT') return [];
+    throw e;
+  });
+  const today=weekDates()[0];
+  return saved.filter(d=>/^\d{8}$/.test(d) && d>=today);
+}
+export function updatePending(previous,dates,missing) {
+  return [...new Set([...previous.filter(d=>!dates.includes(d)),...dates.filter(d=>missing.has(d))])];
+}
+// 每次日增量最多补一天，失败放队尾。补抓只刷新开行清单，不覆盖主任务的经停索引。
+async function repair(folder) {
+  const pending=await pendingDates();
+  const date=pending.shift();
+  if (!date) return;
+  try {
+    execFileSync(process.execPath,[fileURLToPath(new URL('./01-fetch-index.mjs',import.meta.url)),date],{
+      env:{...process.env,WEEK_DIR:folder},stdio:'inherit',timeout:75*60*1000
+    });
+    const batch=JSON.parse(await fs.readFile(path.join(folder,date+'.json'),'utf8'));
+    const dates=weekDates(Date.parse(iso(date)));
+    const {daily}=combine(dates,dates.map(d=>d===date?batch:null),true);
+    const target=path.join(DATA,'history','daily',iso(date)+'.json');
+    const old=await fs.readFile(target,'utf8').then(JSON.parse).catch(e=>{if(e.code==='ENOENT')return [];throw e;});
+    const ids=daily.get(iso(date));
+    if (ids.length<old.length*0.7) throw Error('补抓数量低于历史样本的 70%');
+    await fs.writeFile(target,JSON.stringify(ids));
+    console.log('补抓成功',date,ids.length);
+  } catch(e) {
+    pending.push(date);
+    console.warn('::warning::'+date+' 补抓未完成，保留旧样本并排到队尾 '+e.message);
+  }
+  await fs.writeFile(pendingFile,JSON.stringify(pending));
+}
+
 async function save(folder,dates) {
   const partial=process.env.ALLOW_PARTIAL==='true';
   const missing=new Set();
@@ -68,6 +107,8 @@ async function save(folder,dates) {
   }
   const history=path.join(DATA,'history','daily');
   await fs.mkdir(history,{recursive:true});
+  const pending=updatePending(await pendingDates(),dates,missing);
+  await fs.writeFile(pendingFile,JSON.stringify(pending));
   for (const [d,ids] of daily) {
     await fs.writeFile(path.join(history,d+'.json'),JSON.stringify(ids));
     console.log(d,ids.length,'趟');
@@ -80,7 +121,7 @@ async function save(folder,dates) {
   await fs.writeFile(path.join(DATA,'index-base.json'),JSON.stringify({
     baseDate:dates[0],days:dates.length,complete:false,codeSchema:1
   }));
-  console.log(daily.size+' 天共',index.length,'趟，非每日',index.filter(t=>t.days.length<dates.length).length,'趟');
+  console.log(daily.size+' 天共',index.length,'趟，非每日',index.filter(t=>t.days.length<daily.size).length,'趟');
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   if (process.argv[2]==='--dates') {
@@ -91,5 +132,6 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
     if (days[0]<'20261228' && days.at(-1)>='20261228') throw Error('请按调图日期分批采集');
     console.log(JSON.stringify(days));
   }
+  else if (process.argv[2]==='--repair') await repair(process.argv[3]);
   else await save(process.argv[2],JSON.parse(process.argv[3]));
 }
