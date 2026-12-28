@@ -18,7 +18,7 @@
       "center": null,
       "median": null,
       "neighbors": [],
-      "stops": 11,
+      "stops": 12,
       "status": "missing",
       "reasons": [
         "缺少有效坐标"
@@ -44,7 +44,7 @@
       "center": null,
       "median": null,
       "neighbors": [],
-      "stops": 9,
+      "stops": 10,
       "status": "missing",
       "reasons": [
         "缺少有效坐标"
@@ -64,6 +64,19 @@
       ]
     },
     {
+      "code": "U:黄骅东",
+      "name": "黄骅东",
+      "city": "黄骅",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 8,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
       "code": "U:遥墙机场",
       "name": "遥墙机场",
       "city": "济南",
@@ -77,9 +90,9 @@
       ]
     },
     {
-      "code": "U:黄骅东",
-      "name": "黄骅东",
-      "city": "黄骅",
+      "code": "U:泊头西",
+      "name": "泊头西",
+      "city": "泊头",
       "center": null,
       "median": null,
       "neighbors": [],
@@ -90,13 +103,13 @@
       ]
     },
     {
-      "code": "U:泊头西",
-      "name": "泊头西",
-      "city": "泊头",
+      "code": "U:沧州东",
+      "name": "沧州东",
+      "city": "沧州",
       "center": null,
       "median": null,
       "neighbors": [],
-      "stops": 7,
+      "stops": 6,
       "status": "missing",
       "reasons": [
         "缺少有效坐标"
@@ -194,19 +207,6 @@
       ]
     },
     {
-      "code": "U:沧州东",
-      "name": "沧州东",
-      "city": "沧州",
-      "center": null,
-      "median": null,
-      "neighbors": [],
-      "stops": 5,
-      "status": "missing",
-      "reasons": [
-        "缺少有效坐标"
-      ]
-    },
-    {
       "code": "U:交河",
       "name": "交河",
       "city": "泊头",
@@ -251,9 +251,9 @@
       ]
     },
     {
-      "code": "U:寨西店",
-      "name": "寨西店",
-      "city": "石家庄",
+      "code": "U:珠玑巷",
+      "name": "珠玑巷",
+      "city": "韶关",
       "center": null,
       "median": null,
       "neighbors": [],
@@ -264,9 +264,9 @@
       ]
     },
     {
-      "code": "U:珠玑巷",
-      "name": "珠玑巷",
-      "city": "韶关",
+      "code": "U:寨西店",
+      "name": "寨西店",
+      "city": "石家庄",
       "center": null,
       "median": null,
       "neighbors": [],
