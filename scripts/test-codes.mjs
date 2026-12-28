@@ -31,10 +31,19 @@ const load=new Function('window','data',read('app.js').split('boot().catch')[0]+
   DATA=data; ST=data.stations; CITY=data.cities;
   CIX=buildCityIndex(DATA.trains); buildPlaces();
   state.types=new Set(DATA.trains.map(t=>t.t));
-  return {state,snapshotInfo,lookup:trainIndexOf(),one:(a,b)=>findTransfers(resolvePlace(a),resolvePlace(b)),
+  return {state,snapshotInfo,applySamples,lookup:trainIndexOf(),one:(a,b)=>findTransfers(resolvePlace(a),resolvePlace(b)),
     direct:(a,b)=>findDirect(resolvePlace(a),resolvePlace(b)),renderTrip};
 `);
 const ui=load({RS},data);
+const dates=Array.from({length:22},(_,i)=>new Date(Date.UTC(2026,11,28+i)).toISOString().slice(0,10));
+const example=()=>({meta:{},trains:[{n:'early'},{n:'late'},{n:'all',m:[1]},{n:'unknown',m:[2]}],
+  samples:{dates,masks:{early:1,late:(1<<21)|(1<<20),unknown:0}}});
+for(const i of [0,21]) {
+  const pack=example();
+  ui.applySamples(pack,dates[i]);
+  assert.deepEqual(pack.trains,[i?{n:'late',m:[1,7]}:{n:'early',m:[1]},{n:'all'},{n:'unknown',m:[2]}]);
+  assert.equal(pack.meta.window.to,'2027-01-18');
+}
 const snapshot={generated:'2026-12-26T18:03:40Z',window:{from:'2026-12-21',to:'2026-12-27'}};
 const lastDay=ui.snapshotInfo(snapshot,Date.parse('2026-12-27T15:59:59Z'));
 assert.equal(lastDay.short,'12/27 02:03');

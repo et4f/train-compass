@@ -546,13 +546,19 @@ function scheduleFor(date) {
 }
 function showMapNotice() {
   const today=railDate();
-  if (boundary!=='2026-12-28' || today<'2026-12-26' || today>'2026-12-28') return;
+  if (boundary!=='2026-12-28' || today<'2026-12-28' || today>'2026-12-29') return;
   const dialog=$('#mapNotice'), key='compass:notice:'+boundary;
   if (!dialog.showModal || dialog.open || document.querySelector('dialog[open]')) return;
   try { if (localStorage.getItem(key)===today) return; } catch {}
   const preview=$('#previewMap');
-  preview.hidden=travelDate===boundary;
-  preview.onclick=()=>{ dialog.close(); changeDate(boundary); };
+  const range=snapshotInfo(editions.current.meta).range;
+  $('#noticeRange').textContent=range?'新图采样 '+range+'。':'';
+  preview.onclick=()=>{
+    dialog.close();
+    const input=$('#travelDate');
+    input.focus();
+    try { input.showPicker?.(); } catch {}
+  };
   dialog.showModal();
   try { localStorage.setItem(key,today); } catch {}
 }
@@ -564,6 +570,26 @@ function changeDate(date) {
   u.searchParams.delete('train');
   location.assign(u.href);
 }
+// 按上车日附近的七天推算，给跨夜始发和后续换乘各留三天。
+function applySamples(active,date) {
+  if (!active.samples) return;
+  const {dates,masks}=active.samples;
+  active.meta.window={from:dates[0],to:dates.at(-1)};
+  const i=dates.indexOf(date);
+  if (i<0) return;
+  const start=Math.max(0,Math.min(i-3,dates.length-7));
+  const weekdays=dates.slice(start,start+7).map(d=>new Date(d).getUTCDay()||7);
+  active.trains=active.trains.filter(t=>{
+    const mask=masks[t.n];
+    if (mask===0) return true; // 未观测到底稿车，沿用原有星期推算
+    if (mask===undefined) { delete t.m; return true; }
+    const days=weekdays.filter((_,j)=>mask & (1<<(start+j)));
+    if (!days.length) return false;
+    if (days.length===7) delete t.m;
+    else t.m=days.sort((a,b)=>a-b);
+    return true;
+  });
+}
 function selectEdition(pack) {
   if (!pack.previous) return pack;
   const {previous,...current}=pack;
@@ -574,6 +600,7 @@ function selectEdition(pack) {
       new Date(requested).toISOString().slice(0,10)===requested) travelDate=requested;
   const edition=scheduleFor(travelDate || railDate());
   const active=editions[edition];
+  applySamples(active,travelDate);
   $('#edition').hidden=false;
   const input=$('#travelDate');
   input.value=travelDate;
@@ -1296,7 +1323,7 @@ function getDeepWorker() {
       const url = URL.createObjectURL(new Blob([window.__ROUTER_WORKER__], {type:'text/javascript'}));
       try { deepWorker = new Worker(url); } finally { URL.revokeObjectURL(url); }
     } else {
-      deepWorker = new Worker('worker-deep.js?v=2026122602');
+      deepWorker = new Worker('worker-deep.js?v=2026122801');
     }
     const instance=deepWorker;
     const failed = (reason) => {
