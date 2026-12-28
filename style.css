@@ -2004,6 +2004,15 @@ body:has(#mapNotice[open], #prefixGuide[open]) { overflow: hidden; }
 #travelDate { border:0; background:var(--fill); font:inherit; color:var(--label); padding:8px; border-radius:9px; }
 #editionNote, #routeVersions { color:var(--label-2); font-size:12px; line-height:1.55; }
 #editionNote { margin-top:6px; }
+#springNotice:not([hidden]) {
+  display:flex; align-items:flex-start; gap:8px; margin:10px 0 12px; padding:10px 13px;
+  border-radius:12px; background:color-mix(in srgb,var(--orange) 12%,var(--card));
+  color:color-mix(in srgb,var(--orange) 32%,var(--label)); font-size:13px; line-height:1.55;
+  text-wrap:pretty;
+}
+#springNotice svg { flex:none; margin-top:2px; }
+#springNotice strong { font-weight:600; }
+@media (max-width: 430px) { #springNotice strong { display:block; } }
 #routeVersions { padding:6px 16px; }
 #routeVersions button { display:block; text-align:left; width:100%; padding:10px; border:0; margin:4px 0;
   border-radius:10px; font:inherit; cursor:pointer; color:var(--label); background:var(--fill); }

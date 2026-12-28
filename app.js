@@ -636,7 +636,24 @@ function selectEdition(pack) {
   return active;
 }
 
+// 提醒按北京时间到期，与用户选择的出行日期无关。
+function bindSpringNotice() {
+  const notice=$('#springNotice');
+  const end=Date.parse('2027-02-24T00:00:00+08:00');
+  let timer;
+  function refresh() {
+    clearTimeout(timer);
+    const left=end-Date.now();
+    notice.hidden=left<=0;
+    if (left>0) timer=setTimeout(refresh,Math.min(left,86400000));
+  }
+  refresh();
+  document.addEventListener('visibilitychange',refresh);
+  window.addEventListener('pageshow',refresh);
+}
+
 async function boot() {
+  bindSpringNotice();
   let d = window.__NIGHT_DATA__;
   if (!d) {
     const snap = document.querySelector('#snapDate');
@@ -1345,7 +1362,7 @@ function getDeepWorker() {
       const url = URL.createObjectURL(new Blob([window.__ROUTER_WORKER__], {type:'text/javascript'}));
       try { deepWorker = new Worker(url); } finally { URL.revokeObjectURL(url); }
     } else {
-      deepWorker = new Worker('worker-deep.js?v=2026122803');
+      deepWorker = new Worker('worker-deep.js?v=2026122804');
     }
     const instance=deepWorker;
     const failed = (reason) => {
