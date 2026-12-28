@@ -22,4 +22,10 @@ assert.throws(()=>combine(dates,days.toReversed()),/日期/);
 for (const [bad,err] of [[[],/数量/],[[...rows,rows[0]],/重复/],[[...rows,{...extra,from:'异站'}],/起终点/]]) {
   assert.throws(()=>combine(dates,[...days.slice(0,6),{date:dates[6],rows:bad}]),err);
 }
-console.log('通过：跨年、逐日清单、非每日车、变号、缺日、乱序、抓取不足、重复和异线保护');
+const extended=weekDates(Date.UTC(2026,11,28),22);
+assert.equal(extended.at(-1),'20270118');
+const multi=combine(extended,extended.map((date,i)=>({date,rows:i===21?[...rows,extra]:rows})));
+assert.deepEqual(multi.index.at(-1).days,[21]);
+assert.equal(multi.daily.size,22);
+for(const n of [0,6,7.5,23,NaN])assert.throws(()=>weekDates(Date.now(),n),/连续/);
+console.log('通过：22 天、跨年、逐日清单、非每日车、变号、缺日、乱序、抓取不足、重复和异线保护');

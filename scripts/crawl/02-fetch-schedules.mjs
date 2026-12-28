@@ -92,8 +92,8 @@ async function main() {
   const base=JSON.parse(await fs.readFile(path.join(DATA,'index-base.json'),'utf8'));
   for (const t of index) {
     t.departDate=DATE;
-    if (process.argv[2] || base.days!==7) delete t.next;
-    if (!process.argv[2] && base.days===7 && t.days?.length) {
+    if (process.argv[2] || !(base.days>=7)) delete t.next;
+    if (!process.argv[2] && base.days>=7 && t.days?.length) {
       const b=base.baseDate;
       const dt=Date.UTC(+b.slice(0,4),+b.slice(4,6)-1,+b.slice(6,8)+t.days[0]);
       t.departDate=new Date(dt).toISOString().slice(0,10);
@@ -134,7 +134,7 @@ async function main() {
       }
     }
     // 增量也要复核命中的缓存，避免旧缓存覆盖刚更新的经停。
-    if (!isEmpty && (base.days===7 || row.stops)) {
+    if (!isEmpty && (base.days>=7 || row.stops)) {
       const schedule=JSON.parse(await fs.readFile(full,'utf8'));
       // 调图前的缓存即使站数相同也不能证明新图沿用旧时刻。
       if (base.baseDate>='20261228' && !(schedule.date>='2026-12-28')) continue;

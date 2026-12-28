@@ -17,8 +17,12 @@ on:
         description: 周抓起始日期 YYYY-MM-DD，默认北京时间今天
         type: string
         required: false
+      days:
+        description: 手动整抓天数（7 至 22，需勾选 weekly）
+        type: number
+        default: 7
       weekly:
-        description: 从北京时间今天起，重新采集连续七天
+        description: 重新采集连续多日，默认七天
         type: boolean
         default: false
 
@@ -43,6 +47,7 @@ jobs:
       - run: node scripts/test-week.mjs
       - id: week
         env:
+          WEEK_DAYS: ${{ inputs.days || 7 }}
           WEEK_START: ${{ inputs.start }}
         run: echo "dates=$(node scripts/crawl/week-index.mjs --dates)" >> "$GITHUB_OUTPUT"
 
@@ -136,7 +141,7 @@ jobs:
           pattern: day-*
           merge-multiple: true
           path: week-index
-      - name: 校验并汇总七天逐日清单
+      - name: 校验并汇总逐日清单
         if: needs.collect.result == 'success'
         env:
           DATES: ${{ needs.plan.outputs.dates }}

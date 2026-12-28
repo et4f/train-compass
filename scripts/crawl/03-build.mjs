@@ -165,8 +165,11 @@ async function loadWeekMask() {
     }
   }
 
-  // 只留最近 7 天，再剔掉明显没采全的日子
-  const recent = [...lists.keys()].sort().slice(-7);
+  // 预抓多周时优先使用今天起七天，避免未来的开行规律提前覆盖本周。
+  const today=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+  const sorted=[...lists.keys()].sort();
+  const start=sorted.indexOf(today);
+  const recent=start>=0 && sorted.length-start>=7 ? sorted.slice(start,start+7) : sorted.slice(-7);
   const counts = recent.map((iso) => lists.get(iso).length);
   const max = Math.max(0, ...counts);
   let trusted = recent.filter((iso, i) => max > 0 && counts[i] >= max * 0.7);
@@ -177,6 +180,16 @@ async function loadWeekMask() {
     lists.has(iso) && Date.parse(iso)-Date.parse(dates[0])===i*86400000);
   if (!consecutive(trusted) && consecutive(weekly)) trusted=weekly;
   const dates = trusted;
+  // 只保留连续、完整的同一张运行图内的样本。按日期选取相应的七日窗口。
+  const samples=[];
+  if (consecutive(dates) && dates[0]>='2026-12-28') {
+    for (const date of sorted.filter(d=>d>=dates[0])) {
+      const ids=lists.get(date);
+      if (Date.parse(date)-Date.parse(dates[0])!==samples.length*86400000 ||
+          ids.length<Math.max(8000,max*0.7) || samples.length>=22) break;
+      samples.push({date,ids});
+    }
+  }
 
   for (const iso of trusted) {
     const wd = weekdayOf(iso.replace(/-/g, ''));
@@ -200,7 +213,7 @@ async function loadWeekMask() {
     }
   }
   console.log(`    开行星期：历史窗口 ${trusted.length} 天 / ${sampleDays.size} 个星期几（共读到 ${recent.length} 天）`);
-  return { byNo, dates, sampleDays, source: sampleDays.size === 7 ? 'history' : 'history-partial' };
+  return { byNo, dates, samples, sampleDays, source: sampleDays.size === 7 ? 'history' : 'history-partial' };
 }
 
 async function main() {
@@ -537,6 +550,17 @@ async function main() {
     geo,
     trains,
   };
+  if (week.samples?.length>7) {
+    const observed=new Map();
+    for (const [i,{ids}] of week.samples.entries())
+      for (const n of ids) observed.set(n,(observed.get(n)||0)|(1<<i));
+    const all=(1<<week.samples.length)-1;
+    out.samples={dates:week.samples.map(s=>s.date), masks:{}};
+    for (const {n} of trains) {
+      const mask=observed.get(n)||0;
+      if (mask!==all) out.samples.masks[n]=mask;
+    }
+  }
   if (after) {
     out.previous=first?saved:saved.previous;
     out.meta.effectiveFrom='2026-12-28';

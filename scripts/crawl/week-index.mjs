@@ -4,13 +4,15 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 const DATA = path.resolve(import.meta.dirname, '../../data');
 const day = 86400000;
-export const weekDates = (start=Date.now()+8*3600000) =>
-  Array.from({length:7},(_,i)=>new Date(start+i*day).toISOString().slice(0,10).replaceAll('-',''));
+export const weekDates = (start=Date.now()+8*3600000,count=7) => {
+  if (!Number.isInteger(count) || count<7 || count>22) throw Error("需要连续 7 至 22 天");
+  return Array.from({length:count},(_,i)=>new Date(start+i*day).toISOString().slice(0,10).replaceAll('-',''));
+};
 const iso = d=>d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6);
 
 export function combine(dates, batches) {
-  if (dates.length!==7 || batches.length!==7 || !dates.every(d=>/^\d{8}$/.test(d)) ||
-      weekDates(Date.parse(iso(dates[0]))).some((d,i)=>d!==dates[i])) throw Error('需要连续七天');
+  if (dates.length<7 || dates.length>22 || dates.length!==batches.length || !dates.every(d=>/^\d{8}$/.test(d)) ||
+      weekDates(Date.parse(iso(dates[0])),dates.length).some((d,i)=>d!==dates[i])) throw Error('需要连续多日');
   const merged = new Map(), daily = new Map();
   const min = Math.max(8000, ...batches.map(b=>b.rows.length*0.7));
   for (const [i,{date,rows}] of batches.entries()) {
@@ -51,20 +53,20 @@ async function save(folder,dates) {
     console.log(d,ids.length,'趟');
   }
   // 留下已通过整批校验的日期，后续不完整的日采样不能替换整周星期依据。
-  await fs.writeFile(path.join(DATA,'history','weekly.json'),JSON.stringify([...daily.keys()]));
+  await fs.writeFile(path.join(DATA,'history','weekly.json'),JSON.stringify([...daily.keys()].slice(0,7)));
   await fs.writeFile(path.join(DATA,'index.json'),JSON.stringify(index));
   // 周采样可用于星期；不把公开搜索结果当成完整的逐日售票数据。
   await fs.writeFile(path.join(DATA,'index-base.json'),JSON.stringify({
-    baseDate:dates[0],days:7,complete:false,codeSchema:1
+    baseDate:dates[0],days:dates.length,complete:false,codeSchema:1
   }));
-  console.log('七天共',index.length,'趟，非每日',index.filter(t=>t.days.length<7).length,'趟');
+  console.log(dates.length+' 天共',index.length,'趟，非每日',index.filter(t=>t.days.length<dates.length).length,'趟');
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   if (process.argv[2]==='--dates') {
     const start=process.env.WEEK_START;
     if (start && (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !Number.isFinite(Date.parse(start)) ||
         new Date(start).toISOString().slice(0,10)!==start)) throw Error('起始日期无效');
-    const days=weekDates(start?Date.parse(start):undefined);
+    const days=weekDates(start?Date.parse(start):undefined,Number(process.env.WEEK_DAYS || 7));
     if (days[0]<'20261228' && days.at(-1)>='20261228') throw Error('请按调图日期分批采集');
     console.log(JSON.stringify(days));
   }
