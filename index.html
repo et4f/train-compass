@@ -28,7 +28,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="style.css?v=2026122806" />
+    <link rel="stylesheet" href="style.css?v=2026122807" />
   </head>
   <body>
     <div class="wrap">
@@ -81,6 +81,23 @@
 
       <!-- ================= 看一座城（夜宿火车） ================= -->
       <section class="view" id="view-city" role="tabpanel" aria-labelledby="tab-city">
+        <div class="tip-actions">
+          <button type="button" id="tipJump" hidden></button>
+          <button type="button" id="tipBrowse" aria-haspopup="dialog">百站图鉴 <span aria-hidden="true">›</span></button>
+        </div>
+        <dialog id="tipBook" aria-labelledby="tipTitle">
+          <header><div><small>车次罗盘 · 看一座城</small><h2 id="tipTitle">百站图鉴</h2></div>
+            <button id="tipClose" type="button" autofocus aria-label="关闭图鉴">×</button>
+          </header>
+          <div class="tip-filters">
+            <input id="tipQuery" type="search" autocomplete="off" placeholder="搜站名、城市或故事" aria-label="搜索彩蛋">
+            <select id="tipKind" aria-label="彩蛋分类">
+              <option value="">全部分类</option><option>到站提醒</option><option>地理冷知识</option><option>车站故事</option>
+            </select>
+          </div>
+          <div class="tip-meta"><span>城市按铁路查询分组</span><span id="tipTotal" aria-live="polite"></span></div>
+          <div id="tipIndex" tabindex="0" aria-label="车站彩蛋列表"></div>
+        </dialog>
         <p class="intro">
           可输入城市或车站名，选择后查询全市。结果包含下辖区县，请看每趟车的上下车站。默认显示傍晚出发、次日清晨到达的班次。
         </p>
@@ -375,8 +392,8 @@
       </div>
     </dialog>
     <button class="totop" id="toTop" type="button" aria-label="回到顶部" hidden>↑</button>
-    <script src="search.js?v=2026122806"></script>
-    <script src="radar.js?v=2026122806"></script>
-    <script src="app.js?v=2026122806"></script>
+    <script src="search.js?v=2026122807"></script>
+    <script src="radar.js?v=2026122807"></script>
+    <script src="app.js?v=2026122807"></script>
   </body>
 </html>

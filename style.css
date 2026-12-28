@@ -2042,3 +2042,55 @@ body:has(#mapNotice[open], #prefixGuide[open]) { overflow: hidden; }
   border-radius:10px; font:inherit; cursor:pointer; color:var(--label); background:var(--fill); }
 #routeVersions button[aria-pressed=true] { background:color-mix(in srgb,var(--tint) 19%,transparent);
   box-shadow:inset 0 0 0 1px var(--tint); font-weight:600; }
+
+/* 车站彩蛋 */
+#view-city {--tip:#ffcc70;--tip-soft:rgba(255,187,62,.105);--tip-edge:rgba(255,187,62,.27)}
+:root[data-theme="light"] #view-city {--tip:#8a4b06;--tip-soft:#fff6e4;--tip-edge:#f1d498}
+.tip-actions, .tip-actions button, .tip-toggle, .tip-story h4, #tipBook header, .tip-meta, .tip-filters {
+  display:flex; align-items:center; gap:6px;
+}
+.tip-actions { margin:8px 0 0; flex-wrap:wrap; gap:2px 12px; }
+.tip-actions button,.tip-toggle,#tipClose {
+  font:inherit; cursor:pointer; border:0; background:transparent; padding:0; color:var(--tip);
+}
+.tip-actions button {min-height:44px;font-size:14px;font-weight:600}
+#tipBrowse {color:var(--tint);margin-left:auto}
+#tipBrowse span {font-size:20px}
+.tip-bulb {width:16px;height:16px;flex-shrink:0}
+.tip-toggle {position:relative;align-self:center;background:var(--tip-soft);border-radius:18px;font-size:12px;
+  line-height:18px;min-height:26px;padding:4px 10px 4px 7px;gap:4px;font-weight:600}
+.tip-toggle::before {content:"";position:absolute;inset:-7px -3px}
+.tip-toggle i {width:6px;height:6px;border:solid currentColor;border-width:0 1.4px 1.4px 0;transform:rotate(45deg);margin:-3px 1px 0 2px}
+.tip-toggle[aria-expanded="true"] i {transform:rotate(225deg);margin-top:3px}
+.tip-panel {cursor:auto;grid-column:1/-1;background:var(--tip-soft);border:1px solid var(--tip-edge);border-radius:12px;padding:0 14px;margin:7px 0 4px}
+.tip-panel[hidden],#tipJump[hidden]{display:none}
+.tip-story {padding:12px 0; text-align:left}
+.tip-story+.tip-story {border-top:1px solid var(--tip-edge)}
+.tip-story h4 {margin:0 0 5px; font-size:14px; font-weight:700; color:var(--tip);flex-wrap:wrap;gap:3px 10px}
+.tip-story h4 span {font-size:12px;font-weight:400;color:var(--label-2)}
+.tip-story p {font-size:14px;line-height:1.7;margin:0;color:var(--label);text-wrap:pretty}
+#tipBook {width:min(94vw,570px);max-width:96vw;max-height:90dvh;box-sizing:border-box;background:var(--card);color:var(--label);padding:18px 18px 0;border:1px solid var(--sep-soft);border-radius:22px;box-shadow:0 20px 70px #0003;margin:auto;overflow:hidden}
+#tipBook[open]{display:flex;flex-direction:column}
+#tipBook::backdrop{background:#080c148c}
+#tipBook header,.tip-meta{justify-content:space-between}
+#tipBook small {color:var(--tip);font-size:12px;font-weight:600;letter-spacing:.05em}
+#tipBook h2 {font-size:24px;line-height:1.4;margin:2px 0 0}
+#tipClose {border-radius:50%;color:var(--label);font-size:24px;background:var(--fill-2);width:42px;height:42px;line-height:1}
+.tip-filters {margin-top:14px}
+.tip-filters input,.tip-filters select {font:inherit;font-size:15px;min-width:0;height:42px;border:0;border-radius:10px;background:var(--fill-2);color:var(--label);padding:0 10px}
+.tip-filters option {background:var(--card)}
+.tip-filters input {flex:1;width:0;font-size:16px}
+.tip-filters select {width:116px;padding-right:3px}
+.tip-meta {color:var(--label-2);font-size:12px;padding:12px 1px 9px;border-bottom:1px solid var(--sep)}
+#tipIndex {height:54vh;height:54dvh;overflow-y:auto;overscroll-behavior:contain;padding:0 5px 6px 1px}
+#tipIndex .tip-story {padding:15px 0}
+#tipIndex h4 {font-size:16px}
+#tipIndex .tip-story+.tip-story {border-color:var(--sep-soft)}
+.tip-empty {font-size:14px;color:var(--label-2);padding:20px 0}
+body:has(#tipBook[open]) {overflow:hidden}
+@media (max-width:360px) {
+ .tip-actions {gap:0 8px}
+ .tip-actions button {font-size:13px}
+ #tipBook {padding:14px 12px 0}
+ .tip-filters select {width:104px}
+}

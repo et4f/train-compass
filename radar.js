@@ -95,8 +95,124 @@
     return {...data,stations,cities,geo,redirects};
   }
 
+  // 百站图鉴随页面发布，与每日更新的时刻表分开。键为站码，依次记录站名、查询分组、类别和正文。
+  const stationTips = {
+    "DXG": ["东乡", "抚州", "地理冷知识", "为什么在抚州这张卡里看到东乡？东乡原来是县，如今是抚州市的一个区。约人接站，记得说清是东乡站。"],
+    "CYK": ["磁窑", "泰安", "车站故事", "宁阳县磁窑镇的这座老站，1908年动工，1912年竣工。如今京沪铁路和磁莱铁路在这里相遇。"],
+    "AOR": ["阿拉尔", "阿克苏", "地理冷知识", "在阿克苏这组车里看到了阿拉尔？车站就在阿拉尔市，铁路站房还用上了原有的公路客运站房。"],
+    "JYN": ["太和北", "阜阳", "车站故事", "太和北站在安徽省太和县旧县镇。翻看漯阜铁路的老资料，你还能在这里找到“旧县集”这个地名。"],
+    "THG": ["泰和", "吉安", "车站故事", "老车票上的“井冈山站”可能指的就是这里。泰和站曾用过这个名字，就在泰和县澄江镇。"],
+    "JGG": ["井冈山", "吉安", "到站提醒", "在吉安这组车里也能找到井冈山站。这里已经是井冈山市了，去景区还得给接驳留些时间。"],
+    "LAG": ["龙市", "吉安", "到站提醒", "井冈山市里还有一座龙市站，就在龙市镇。和朋友约好接站，记得说清是龙市站还是井冈山站。"],
+    "DQH": ["东海县", "连云港", "车站故事", "在连云港下辖的东海县，老陇海线遇上了徐连高铁。两条铁路在牛山街道共用一座东海县站。"],
+    "YMN": ["云梦", "孝感", "地理冷知识", "“云梦”听起来像个诗意的站名。它也是孝感下辖的县，汉丹铁路上的云梦站就设在这里。"],
+    "YZK": ["兖州", "济宁", "车站故事", "旧资料里的“兖州府站”，就是今天的兖州站。《兖州市志》记载，车站于1909年动工，1912年启用。"],
+    "EUG": ["兴国", "赣州", "地理冷知识", "车票上的兴国，在赣州市兴国县潋江镇。在小镇的铁路地图上，你会看到兴泉线在这里接上京九线。"],
+    "GEH": ["固镇", "蚌埠", "车站故事", "蚌埠市固镇县曾有一座津浦铁路老站。今天的固镇站在谷阳镇，想看老站遗址，可以另搜遗址公园。"],
+    "TIE": ["天府机场", "成都", "到站提醒", "天府机场站藏在成都天府国际机场的综合交通中心地下。车站在简阳市，接机时记得和朋友约好楼层。"],
+    "ALN": ["安陆", "孝感", "地理冷知识", "孝感这组车里还有一座安陆市。汉丹铁路从这里穿过，安陆站就设在府城街道。"],
+    "CIH": ["巢湖", "合肥", "到站提醒", "在合肥这组车里选到巢湖站，列车会把你带到巢湖市凤凰山街道。接站导航可以搜长江路上的巢湖站。"],
+    "VIH": ["新沂", "徐州", "地理冷知识", "在徐州分组下找到的新沂站，其实在新沂市新安街道。陇海铁路走到这里，遇上了新长铁路。"],
+    "GYH": ["涡阳", "亳州", "地理冷知识", "车票上的涡阳是亳州下辖的县。青阜铁路经过这里，县里的涡阳站建于1971年。"],
+    "TXK": ["滕州", "枣庄", "车站故事", "老时刻表里的滕县站，今天叫滕州站。这座京沪线上的百年车站就在枣庄下辖的滕州市。"],
+    "JUN": ["界首市", "阜阳", "到站提醒", "站名末尾的“市”也要带上。阜阳分组里的界首市站就在界首市，出门导航时搜全名更好找。"],
+    "DKH": ["砀山", "宿州", "车站故事", "陇海线上的砀山站早在1915年就建起来了。它在宿州市砀山县砀城镇，沿中原路走到南头就能找到。"],
+    "EOH": ["萧县", "宿州", "到站提醒", "从宿州这组车里选中萧县站，下车是在萧县龙城镇。和接站的人核对一下，站名里有没有“北”字。"],
+    "DTK": ["董家口", "青岛", "地理冷知识", "青岛还有一座和港口连着的车站。董家口站坐落在黄岛区，青盐铁路和通往港区的疏港铁路在这里相接。"],
+    "IUQ": ["虎门", "东莞", "到站提醒", "虎门站在东莞市虎门镇白沙一带。约好在东莞接站时，记得补上一句“广深港高铁的虎门站”。"],
+    "JUG": ["进贤", "南昌", "到站提醒", "南昌分组里有两座容易看混的站。进贤站和进贤南站都在进贤县，接站时记得核对“南”字。"],
+    "PIU": ["邳州东", "徐州", "地理冷知识", "在徐州这组车里看到邳州东，落脚点是邳州市东湖街道。这里既有徐连高铁，也有陇海铁路。"],
+    "ZIK": ["邹城", "济宁", "车站故事", "老车票上写的“邹县站”，如今叫邹城站。它和兖州站都在京沪线上，也都归在济宁这张卡里。"],
+    "FBH": ["霍邱", "六安", "到站提醒", "站名写着霍邱，车站却设在长集镇，距离县城近40公里。去县城的朋友，记得提前安排接驳。"],
+    "YVH": ["颍上", "阜阳", "到站提醒", "颍上站在阜阳市颍上县黄桥镇。叫车时看清站名，别让司机把目的地选成了颍上北站。"],
+    "BXR": ["北屯市", "阿勒泰", "地理冷知识", "阿勒泰分组里的北屯市站，实际在北屯市。翻到奎北铁路的老资料，你还可能见到它以前的名字“北屯镇站”。"],
+    "OHR": ["双河市", "博乐", "地理冷知识", "为什么在博乐分组里？这是铁路查询用的分组。双河市站坐落在双河市，是博州支线沿途的一站。"],
+    "RQR": ["若羌", "库尔勒", "地理冷知识", "库尔勒这组车也能带你到若羌县。看一眼铁路地图，格库铁路和一路从和田过来的和若铁路在这里相遇。"],
+    "WHR": ["瓦石峡", "巴音郭楞蒙古自治州", "地理冷知识", "一座名字里有“峡”的小镇，藏在新疆若羌县。2022年6月，瓦石峡站随和若铁路一起开通。"],
+    "LAR": ["轮台", "库尔勒", "车站故事", "轮台站建好和迎来旅客隔了好些年。这座南疆铁路上的车站建于1998年，直到2015年才开办客运。"],
+    "LNR": ["柳园南", "酒泉", "到站提醒", "在酒泉这组车里，柳园南站的“柳园”指瓜州县柳园镇。准备接站，先把地图定位到这个镇。"],
+    "LDJ": ["临泽南", "张掖", "地理冷知识", "坐兰新高铁在临泽南站下车，脚下就是张掖市临泽县沙河镇。沿着这条线往西，还能遇见柳园南站。"],
+    "HDJ": ["哈达铺", "陇南", "地理冷知识", "陇南这一站用的是镇名。兰渝铁路穿过宕昌县哈达铺镇，2016年冬天，这里迎来了火车站。"],
+    "LXJ": ["陇西", "定西", "到站提醒", "找陇西站，记住定西市陇西县文峰镇。陇海铁路上的这座车站，早在1952年就建起来了。"],
+    "HSO": ["海石湾", "兰州", "地理冷知识", "站名里有个“海”，车窗外却是甘肃。兰青铁路上的海石湾站，坐落在兰州市红古区海石湾镇。"],
+    "QTJ": ["青铜峡", "吴忠", "地理冷知识", "在吴忠这组车里，能找到一个名字连用三次的地方。青铜峡市、青铜峡镇、青铜峡站，都在这里。"],
+    "NOJ": ["宁东", "银川", "地理冷知识", "银川分组里的宁东站，落脚点在灵武市宁东镇。这座车站从2016年春天开始办理客运。"],
+    "FLV": ["风陵渡", "运城", "地理冷知识", "站名里带着一个“渡”字。沿同蒲铁路来到运城，风陵渡站就在芮城县风陵渡镇。"],
+    "HSY": ["孟塬", "渭南", "地理冷知识", "在渭南分组里找到的孟塬站，具体在华阴市孟塬镇。从山西过来的同蒲铁路在这里接上陇海铁路。"],
+    "CJY": ["蔡家坡", "宝鸡", "地理冷知识", "“蔡家坡”是宝鸡市岐山县的一个镇。陇海铁路经过这里，镇上的火车站建于1936年。"],
+    "SHY": ["蜀河", "安康", "地理冷知识", "看到“蜀”字，你猜车站在哪个省？答案是陕西。蜀河站在安康下辖的旬阳市蜀河镇，走的是襄渝线。"],
+    "YAY": ["阳平关", "汉中", "地理冷知识", "阳安铁路名字里的“阳”，指的就是阳平关。这个镇在汉中市宁强县，阳安线从这里接上宝成线。"],
+    "ODY": ["绥德", "榆林", "地理冷知识", "选中榆林分组里的绥德站，下车便到了绥德县。南北走向的包西线和东西走向的太中银线在这里交会。"],
+    "YQV": ["阳曲", "太原", "到站提醒", "列车还在太原市范围内，却已到了阳曲县黄寨镇。阳曲站是北同蒲线上的老站，始建于1935年。"],
+    "PYV": ["平遥", "晋中", "到站提醒", "平遥站在晋中市平遥县古陶镇。约人接站时说清楚，车票上写的是平遥站，还是平遥古城站。"],
+    "QXV": ["祁县", "晋中", "车站故事", "把晋中这组车里的祁县站和平遥站放到地图上看看，两座县城的老车站都在南同蒲铁路沿线。"],
+    "JXV": ["介休", "晋中", "地理冷知识", "在晋中分组里选到介休站，实际到达的是介休市。这里既能看到同蒲线，也能找到介西铁路的起点。"],
+    "YBF": ["月山", "焦作", "地理冷知识", "焦作分组里这个小镇，铁路可不少。到了博爱县月山镇，就能在地图上找到焦柳、新月和太焦三条线。"],
+    "YQP": ["杨柳青", "天津", "车站故事", "天津西青区的杨柳青镇，留下了津浦铁路的老站房。如今在京沪线上，依然能找到杨柳青这个站名。"],
+    "LAP": ["良乡", "北京", "车站故事", "在北京坐火车，也能遇上一座百年老站。京广铁路上的良乡站就在房山区拱辰街道。"],
+    "SCP": ["沙城", "张家口", "车站故事", "沙城站在张家口市怀来县沙城镇。老京张铁路经过这里，今天还能在这座站找到丰沙铁路的另一头。"],
+    "CGV": ["柴沟堡", "张家口", "车站故事", "柴沟堡站在怀安县，沙城站在怀来县。两个县名只差一个字，两站也都能在张家口这组车里找到。"],
+    "OHD": ["四合永", "承德", "到站提醒", "这趟车在承德分组下停靠的地方叫四合永。它在围场满族蒙古族自治县，去县城还要另看接驳。"],
+    "SHD": ["山海关", "秦皇岛", "地理冷知识", "在秦皇岛这一组里，山海关站藏着好几条铁路的线索。沿京哈线到这里，还能遇见津山线和沈山线。"],
+    "JAK": ["大明湖", "济南", "车站故事", "翻到旧车票上的“济南东站”，先看看日期。2018年6月1日，原济南东站正式更名为大明湖站。"],
+    "HYK": ["徐家店", "烟台", "车站故事", "站名换了，海阳的线索还在。蓝烟线上的徐家店站曾叫海阳站，地址就在烟台下辖的海阳市徐家店镇。"],
+    "TCK": ["桃村", "烟台", "地理冷知识", "桃村听着像一个村，其实是烟台栖霞市的一个镇。桃威铁路从这里出发，接上了蓝烟铁路。"],
+    "XZK": ["夏格庄", "青岛", "到站提醒", "在青岛分组里选到夏格庄，青荣城际列车会把你带到莱西市夏格庄镇。站址具体到了梁家庄村。"],
+    "GTH": ["洋河", "宿迁", "车站故事", "这座车站以前就叫宿迁站。如今在宿淮铁路上找它，得认准新名字“洋河站”。"],
+    "KOH": ["黄口", "宿州", "车站故事", "同在宿州分组，黄口站和砀山站还同岁。它们都建于1915年，黄口站在萧县黄口镇。"],
+    "U:姜家": ["姜家", "绥化", "车站故事", "镇和站都姓“姜”，这里是黑龙江省肇东市姜家镇。滨洲线上的姜家站始建于1900年。"],
+    "YPB": ["一面坡", "哈尔滨", "车站故事", "一面坡站在哈尔滨下辖的尚志市一面坡镇。沿滨绥线从哈尔滨站到这座百年老站，要走约160公里。"],
+    "YBB": ["亚布力", "哈尔滨", "到站提醒", "哈尔滨分组里，亚布力站、亚布力西站和亚布力南站都能找到。约好接站前，先看清站名末尾的字。"],
+    "MRB": ["帽儿山", "哈尔滨", "地理冷知识", "这顶“帽子”在尚志市帽儿山镇。顺着滨绥线从哈尔滨站出发，大约一百公里就到了。"],
+    "HDB": ["横道河子", "牡丹江", "车站故事", "横道河子站在牡丹江下辖的海林市。按滨绥线的铁路里程算，从这儿到哈尔滨和到绥芬河几乎一样远。"],
+    "DFB": ["东方红", "鸡西", "地理冷知识", "鸡西这组车能带你到密东铁路的东端。东方红站的名字，也写在虎林市东方红镇的地名里。"],
+    "LZA": ["龙镇", "黑河", "地理冷知识", "两个字的站名背后，还藏着一座五大连池市。黑河分组里的龙镇站，是北黑铁路沿途的一站。"],
+    "TXX": ["塔河", "加格达奇", "地理冷知识", "加格达奇是查询分组，塔河站在大兴安岭地区塔河县。塔韩铁路在这儿接上了富西铁路。"],
+    "XYX": ["小扬气", "加格达奇", "地理冷知识", "地名听着像一句打气的话。加格达奇分组里的小扬气站，在大兴安岭地区松岭区小扬气镇。"],
+    "MCL": ["明城", "吉林", "车站故事", "在吉林市这组车里，还能找到一个叫明城的镇。磐石市明城镇的这座沈吉线老站，过去叫小城子站。"],
+    "CZL": ["朝阳镇", "通化", "到站提醒", "看到“朝阳”先别急着定位。这里是吉林省通化市辉南县朝阳镇，车站就在沈吉铁路沿线。"],
+    "TIT": ["太平川", "松原", "地理冷知识", "松原分组里的太平川站在长岭县。小镇上有两条铁路交会，沿着平齐线能在这里找到通让线。"],
+    "XLD": ["新立屯", "锦州", "车站故事", "新立屯的“屯”是镇名的一部分。辽宁省黑山县的这座车站，能在大郑、新义和高新三条铁路上找到。"],
+    "BKD": ["保康", "通辽", "地理冷知识", "这座保康站在内蒙古。通辽分组下的保康镇属于科尔沁左翼中旗，平齐线上的车站已有百年历史。"],
+    "VXD": ["八仙筒", "通辽", "地理冷知识", "这个像从故事里走出来的名字，属于通辽市奈曼旗的一个镇。京通线上的八仙筒站建于1980年。"],
+    "NMD": ["奈曼", "通辽", "地理冷知识", "奈曼站用的是旗名。到了通辽市奈曼旗，车站具体坐落的地方还有个好听的名字，叫大沁他拉镇。"],
+    "LRC": ["林东", "赤峰", "地理冷知识", "沿着集通铁路找，巴林左旗有座林东站，巴林右旗有座大板站。它们都能在赤峰这组车里找到。"],
+    "BKX": ["博克图", "呼伦贝尔", "地理冷知识", "呼伦贝尔分组里的博克图，在牙克石市博克图镇。滨洲铁路走到这里，还能接上博林铁路。"],
+    "DUX": ["大杨树", "呼伦贝尔", "地理冷知识", "站名是一棵树，镇名也是。大杨树站在呼伦贝尔市鄂伦春自治旗大杨树镇，富西铁路从这里经过。"],
+    "JAC": ["集宁南", "乌兰察布", "车站故事", "老资料里的平地泉站，是今天集宁南站的旧名。这座始建于1919年的车站就在乌兰察布市集宁区。"],
+    "SLC": ["萨拉齐", "包头", "车站故事", "在包头这组车里能找到一座始建于1922年的车站。萨拉齐站就在土默特右旗萨拉齐镇。"],
+    "BNN": ["野三关", "恩施", "车站故事", "老车票上的巴东站，如今叫野三关站。它在恩施州巴东县野三关镇，接站时要按现在的站名找。"],
+    "GGN": ["高坪", "恩施", "地理冷知识", "在恩施州建始县高坪镇，宜万铁路上有座过节开张的小站。2020年国庆节，高坪站正式启用。"],
+    "ZCN": ["枝城", "宜昌", "地理冷知识", "宜昌的这趟车会把你带到宜都市枝城镇。在焦柳线的铁路地图上，1970年建的枝城站就在这里。"],
+    "PKQ": ["安化", "益阳", "到站提醒", "站名写着安化，落脚点是益阳市安化县平口镇。去安化县城的朋友，记得提前看看从镇上怎么走。"],
+    "MLQ": ["汨罗", "岳阳", "车站故事", "岳阳分组里还有一座汨罗市。沿着通达路找到汨罗站，你就站在了京广线上一座始建于1918年的老站前。"],
+    "XTG": ["向塘", "南昌", "地理冷知识", "南昌的这座铁路小镇叫向塘，属于南昌县。除了京九铁路，站里还有联络线能通往沪昆铁路。"],
+    "QWH": ["天柱山", "安庆", "到站提醒", "天柱山站在安庆下辖的潜山市。车票上的山名也是站名，到了站还要安排去景区的下一段路。"],
+    "CBQ": ["潮汕", "潮州", "地理冷知识", "一个站名连着三座城。潮汕站在潮州市潮安区沙溪镇，也服务汕头和揭阳，接站时最好先说清目的地。"],
+    "PSQ": ["坪石", "韶关", "地理冷知识", "韶关分组里的坪石镇，在乐昌市。沿京广铁路找到坪石站，还能看到南岭铁路在这里接入。"],
+    "HCZ": ["河唇", "湛江", "地理冷知识", "湛江分组里的河唇站藏在廉江市河唇镇。河茂铁路的“河”就来自这里，它在小镇上接入黎湛线。"],
+    "LTZ": ["黎塘", "南宁", "地理冷知识", "南宁这组车里有座黎塘站。宾阳县这个镇给两条铁路贡献了名字里的第一个字，黎湛线和黎钦线。"],
+    "TSW": ["土溪", "达州", "到站提醒", "土溪站和渠县站都在达州市渠县。要去土溪镇，可以先看看这趟车停靠的是哪一站。"],
+    "WBW": ["草海", "毕节", "地理冷知识", "毕节这座名字里带“海”的车站，坐落在威宁彝族回族苗族自治县。找接站地点时，可以先把地图定位到威宁。"],
+    "WSM": ["威舍", "兴义", "地理冷知识", "从兴义市威舍镇上车，脚下就是南昆铁路。这条铁路的名字里，一头是南宁，另一头是昆明。"],
+    "GPM": ["广通北", "楚雄", "地理冷知识", "这个“北”字跟着的是镇名。楚雄州禄丰市广通镇里，广通北站把昆楚大铁路和峨广铁路连在一起。"],
+    "ADA": ["安江东", "怀化", "地理冷知识", "怀化分组里这座带“江”的车站，落在洪江市境内。2018年冬天，它和怀衡铁路一起迎来了第一批旅客。"]
+  };
+  const collection = Object.entries(stationTips).map(([code,[name,city,kind,text]])=>({code,name,city,kind,text}));
+  const stationNotes = new Map(collection.map(item=>[item.code,item]));
+  function matchingNotes(routes, fromMode, city) {
+    const seen = new Map();
+    for (const route of routes) {
+      const code = fromMode ? route.toCode : route.fromCode;
+      const name = fromMode ? route.toSt : route.fromSt;
+      const item = stationNotes.get(code);
+      if (item && item.name===name && item.city===city) seen.set(code,item);
+    }
+    return [...seen.values()];
+  }
+
   if (typeof window==='undefined' && typeof module!=='undefined') {
-    module.exports=radarData;
+    module.exports=Object.assign(radarData,{stationTips,matchingNotes});
     return;
   }
 
@@ -214,6 +330,7 @@
       sumN.textContent = '0';
       sumT.textContent = city ? '没找到这个城市' : '个城市 · 先选一个城市';
       $('#rList').innerHTML = '';
+      refreshNotes();
       drawMap([]);
       return;
     }
@@ -297,7 +414,7 @@
       const routes = trains.flatMap(t=>[t,...t.others]);
       const stations = [...new Set(routes.map(t=>fromMode?t.toSt:t.fromSt))].map(s=>s+'站').join('、');
       const fastest = Math.min(...routes.map(t=>t.dur));
-      return { city: c, trains, best: trains[0], stations, fastest };
+      return { city: c, trains, notes:matchingNotes(routes,fromMode,c), best: trains[0], stations, fastest };
     });
 
     const cmp = {
@@ -309,6 +426,7 @@
     groups.sort(cmp);
 
     renderList(groups, fromMode, missed);
+    refreshNotes();
     drawMap(groups, fromMode);
 
     refreshBar(R.city, fromMode ? '出发地' : '目的地');
@@ -325,6 +443,66 @@
       .join(' · ');
     const more = list.length > 3 ? ` 等 ${list.length} 趟` : '';
     return `<div class="rhint">另有 ${list.length} 趟车只在本周其他日子开：${show}${more}。换出行日期可见。</div>`;
+  }
+
+  // 卡片只展示结果一侧实际命中的站。按站码去重，核对名称和分组，避免调图后误用。
+  const bulb = '<svg class="tip-bulb" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17c0-3-4-4-4-9a7 7 0 0 1 14 0c0 5-4 6-4 9zM9.5 20h5M11 23h2M10 8l2 2 2-2M12 10v7"/></svg>';
+  function noteBody(item, inBook=false) {
+    const where = inBook ? '<span>'+esc(item.city)+' · '+esc(item.kind)+'</span>' : '<span>'+esc(item.kind)+'</span>';
+    return '<article class="tip-story" data-note="'+esc(item.code)+'"><h4>'+esc(item.name)+'站'+where+'</h4><p>'+esc(item.text)+'</p></article>';
+  }
+  function noteButton(notes,i) {
+    if (!notes.length) return '';
+    const caption = notes.length===1 ? '车站彩蛋' : notes.length+' 个彩蛋';
+    const label = notes.map(t=>t.name+'站').join('、')+'的车站彩蛋';
+    return '<button type="button" class="tip-toggle" aria-label="'+esc(label)+'" aria-expanded="false" aria-controls="stationNote'+i+'">'+bulb+caption+'<i></i></button>';
+  }
+  function notePanel(notes,i) {
+    return notes.length?'<div id="stationNote'+i+'" class="tip-panel" hidden>'+notes.map(t=>noteBody(t)).join('')+'</div>':'';
+  }
+  function refreshNotes(){
+    const btn=$('#tipJump');
+    const count=$('#rList').querySelectorAll('.tip-story').length;
+    btn.hidden=!count;
+    btn.innerHTML=bulb+'本页 '+count+' 个彩蛋<span aria-hidden="true"> ↓</span>';
+  }
+  function bindNotes() {
+    const book=$('#tipBook'), input=$('#tipQuery'), list=$('#tipIndex');
+    function renderBook() {
+      const query=input.value.trim().toLowerCase();
+      const kind=$('#tipKind').value;
+      const matches=collection.filter(t=>(!kind || t.kind===kind) &&
+        [t.name+'站',t.city,t.kind,t.text].some(s=>s.toLowerCase().includes(query)));
+      $('#tipTotal').textContent=matches.length+' / '+collection.length+' 站';
+      list.innerHTML=matches.map(t=>noteBody(t,true)).join('') || '<p class="tip-empty">没有找到相关彩蛋，试试站名或城市名。</p>';
+      list.scrollTop=0;
+    }
+    $('#tipBrowse').addEventListener('click',()=>{
+      input.value=''; $('#tipKind').value='';
+      renderBook(); book.showModal();
+    });
+    $('#tipClose').addEventListener('click',()=>book.close());
+    input.addEventListener('input',renderBook);
+    $('#tipKind').addEventListener('change',renderBook);
+    const box=$('#rList');
+    box.addEventListener('click',e=>{
+      const btn=e.target.closest('.tip-toggle');
+      if (!btn) return;
+      const panel=document.getElementById(btn.getAttribute('aria-controls'));
+      panel.hidden=!panel.hidden;
+      btn.setAttribute('aria-expanded',String(!panel.hidden));
+    });
+    $('#tipJump').addEventListener('click',()=>{
+      const buttons=[...box.querySelectorAll('.tip-toggle')];
+      const current=buttons.findIndex(b=>b.dataset.lastTip);
+      if (!buttons.length) return;
+      if (current>=0) delete buttons[current].dataset.lastTip;
+      const btn=buttons[(current+1)%buttons.length];
+      btn.dataset.lastTip='1';
+      if (btn.getAttribute('aria-expanded')!=='true') btn.click();
+      btn.focus({preventScroll:true});
+      btn.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    });
   }
 
   /* ---------------- 列表 ---------------- */
@@ -353,7 +531,7 @@
 
     box.innerHTML = hint + groups
       .slice(0, 60)
-      .map((g) => {
+      .map((g,i) => {
         const rows = g.trains.map(t=>trainRow(t)+(t.others.length
           ? `<details class="rc-more"><summary>${esc(t.label)} 另有 ${t.others.length} 组上下车站</summary>${t.others.map(trainRow).join('')}</details>`
           : ''));
@@ -364,9 +542,11 @@
             <span class="rc-stations"><span>${fromMode?'到站':'出发站'}</span> ${esc(g.stations)}</span>
           </div>
           <div class="rc-sub"><span class="rc-n">${g.trains.length} 趟 · 最快 ${durText(g.fastest)}</span>
+            ${noteButton(g.notes,i)}
             <span class="rc-wx" data-wx="${esc(g.city)}" hidden></span>
           </div>
           <div class="rc-score">${g.best.score}<small>${labelOf(g.best.score)}</small></div>
+          ${notePanel(g.notes,i)}
           <div class="rc-trains">${rows.slice(0,4).join('')}${extra}</div>
         </div>`;
       })
@@ -819,7 +999,7 @@
     });
 
     $('#rList').addEventListener('click', (e) => {
-      if (e.target.closest('summary')) return;
+      if (e.target.closest('summary,.tip-toggle,.tip-panel')) return;
       const card = e.target.closest('.rcard');
       if (!card) return;
       pickCity(card.dataset.city);
@@ -858,6 +1038,7 @@
       search();
     });
     renderDayChips();
+    bindNotes();
     bind();
 
     const q = new URLSearchParams(location.search).get('rcity');

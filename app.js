@@ -1364,7 +1364,7 @@ function getDeepWorker() {
       const url = URL.createObjectURL(new Blob([window.__ROUTER_WORKER__], {type:'text/javascript'}));
       try { deepWorker = new Worker(url); } finally { URL.revokeObjectURL(url); }
     } else {
-      deepWorker = new Worker('worker-deep.js?v=2026122806');
+      deepWorker = new Worker('worker-deep.js?v=2026122807');
     }
     const instance=deepWorker;
     const failed = (reason) => {
@@ -1703,14 +1703,14 @@ function bindTrainDialog() {
     if (e.target.closest('[data-close]')) closeTrain();
   });
   document.addEventListener('keydown', (e) => {
-    if ($('#prefixGuide').open || $('#mapNotice').open) return;
+    if ($('#tipBook').open || $('#prefixGuide').open || $('#mapNotice').open) return;
     if (e.key === 'Escape') closeTrain();
     else trapTab(e);
   });
   // 键盘：Enter / 空格 触发可点元素
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
-    if (e.target.closest('.rcard summary')) return;
+    if (e.target.closest('.rcard summary,.tip-toggle')) return;
     const el = e.target.closest('.rcard, .rtrain, [data-train]');
     if (!el || el.tagName === 'A' || el.tagName === 'BUTTON') return;
     e.preventDefault();

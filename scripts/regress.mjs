@@ -138,6 +138,14 @@ try {
     console.log(await cdp.eval(card+"?.innerText"));
     await verify('城市标题显示实际到站',card+".querySelector('.rc-stations').textContent.includes('到站 东乡站')");
     await verify('上海松江到东乡',card+".querySelector('[data-train=V67] .rc-from').textContent==='上海松江站' && "+card+".querySelector('[data-train=V67] .rc-to').textContent==='东乡站'");
+    await verify('东乡站专属彩蛋默认折叠',card+".querySelector('.tip-panel[hidden] [data-note=DXG]')!==null");
+    await cdp.eval(card+".querySelector('.tip-toggle').click()");
+    await verify('展开车站彩蛋不打开经停表',card+".querySelector('.tip-panel:not([hidden])').innerText.includes('东乡站') && document.querySelector('#trainModal').hidden && !document.querySelector('.rcard.hot')");
+    await cdp.eval("document.querySelector('#tipBrowse').click()");
+    await verify('图鉴按站码去重',"document.querySelector('#tipBook').open && new Set([...document.querySelectorAll('#tipIndex [data-note]')].map(e=>e.dataset.note)).size===100");
+    await cdp.eval("document.querySelector('#tipQuery').value='兖州站';document.querySelector('#tipQuery').dispatchEvent(new Event('input'))");
+    await verify('图鉴搜索与站史修订',"document.querySelector('#tipIndex').innerText.includes('1912年启用')");
+    await cdp.eval("document.querySelector('#tipClose').click()");
     const checkRows="Array.from(document.querySelectorAll('.rtrain')).every(r=>r.querySelector('.rc-from')&&r.querySelector('.rc-to'))";
     await verify('逐趟站名与移动宽度',checkRows+" && document.documentElement.scrollWidth<=375");
     await cdp.eval(card+".scrollIntoView({block:'center',behavior:'instant'})");
@@ -155,6 +163,7 @@ try {
     await cdp.eval("closeTrain();document.querySelector('#cityMode [data-m=to]').click()");
     await verify('反查标明出发站',checkRows+" && document.querySelector('.rc-stations').textContent.includes('出发站') && document.querySelector('#wxbar').textContent.includes('目的地')");
     await cdp.send('Emulation.setDeviceMetricsOverride',{width:1200,height:900,deviceScaleFactor:1,mobile:false});
+    await verify('反向查询彩蛋匹配出发站',"[...document.querySelectorAll('#rList [data-note]')].every(n=>[...n.closest('.rcard').querySelectorAll('.rc-from')].some(s=>s.textContent===n.querySelector('h4').firstChild.textContent))");
     await verify('桌面布局',"document.documentElement.scrollWidth<=1200");
   }
 
