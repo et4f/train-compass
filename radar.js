@@ -4,6 +4,102 @@
 (() => {
   'use strict';
 
+  // 城市浏览与换乘分开建索引。仅修正有证据的站码与站名组合。
+  function radarData(data) {
+    const stations = {}, cities = {}, aliases = new Map();
+    // 12306 station_name_new_v10122 的城市字段。万年是原正式站码，其余为补建站码。
+    const fromRail = {
+      邯郸: '新坡 临水 新市区 彭城 义井 和村',
+      淮北: '淮北西 双堆集',
+      宿州: '宿州西',
+      蚌埠: '固镇南',
+      马鞍山: '含山 郑蒲港 马鞍山南',
+      亳州: '利辛 蒙城',
+      阜阳: '颍泉北',
+      上饶: '万年',
+      沧州: '黄骅港 黄骅东 黄骅南 沧州东 泊头东 交河 泊头西',
+      衡水: '武邑 阜城南',
+      阿拉善: '巴润别立 巴彦浩特',
+      济南: '遥墙机场 济阳 商河',
+      滨州: '惠民',
+      玉林: '容县南',
+      梧州: '岑溪东',
+    };
+    // 12306 未列出的站，用经停线路、站址与行政区划交叉核实。
+    const reviewed = {
+      呼伦贝尔: '哈达阳 哈力图 朝阳村',
+      齐齐哈尔: '恒地营 古城 光明',
+      牡丹江: '虎山',
+      鸡西: '密山西',
+      通辽: '门达 欧里',
+      丹东: '石城 铁佛寺 边沟 佟家 庙阳 天桥',
+      本溪: '雅河',
+      白山: '露水河 砬子河 泉阳 道清 老营 江源',
+      承德: '永和',
+      长治: '南峧 东阳关',
+      呼和浩特: '民族',
+      包头: '美岱召 公积坂 东兴',
+      巴彦淖尔: '白彦花 明安',
+      锡林郭勒: '乌兰花 白银哈尔 巴彦郭勒 德日斯图',
+      天水: '元龙',
+      怀化: '锦和',
+      乐山: '沙湾 轸溪 刘沟 代湾 杨漩 共和 峨边 柏村 金口河 关村坝',
+      甘洛: '尼日 苏雄 凉红 埃岱',
+      西昌: '铁西 下普雄 拉白',
+      攀枝花: '弯坵 米易 枣子林 桐子林',
+      毕节: '花土坡 迤那 李子沟',
+      彭水: '高谷',
+      酉阳: '鱼泉 泔溪',
+      秀山: '龙池 梅江',
+      遵义: '木竹河 三元坝 蒙渡 太白 九龙塘 大河坝 新场 元田坝 桐梓 红花园 娄山关 汇塘河 松坝 高炉子',
+      自贡: '大山铺',
+      宜宾: '孔滩 王场 敬梓场 一步滩 横江',
+      彝良: '田梁子',
+      荣昌: '安富镇 广顺场',
+      永川: '双石桥',
+      江津: '茨坝 朱杨溪 平等 白沙 金刚沱 油溪 古家沱',
+      凯里: '羊坪 青溪 蕉溪 加劳 桐木寨',
+      石嘴山: '西大滩',
+      海西州: '柯柯',
+      格尔木: '达布逊 察尔汗',
+      绥化: '姜家',
+      保定: '寨西店',
+      西安: '新丰镇',
+      佳木斯: '双龙山',
+      黑河: '弯道',
+      兴安: '二龙屯',
+      大关: '小关溪 岔河',
+    };
+    const byName = new Map();
+    for (const group of [fromRail,reviewed]) {
+      for (const [city,names] of Object.entries(group)) {
+        for (const name of names.split(' ')) byName.set(name,city);
+      }
+    }
+    for (const [code,[name,original]] of Object.entries(data.stations)) {
+      const known = code==='U:'+name || (code==='WWG' && name==='万年');
+      const city = (known && byName.get(name)) || original;
+      stations[code] = [name,city];
+      (cities[city] ||= []).push(code);
+      if (city!==original) {
+        if (!aliases.has(original)) aliases.set(original,new Set());
+        aliases.get(original).add(city);
+      }
+    }
+    // 原来独立列出的区县仍可搜索；有多种去向时不代选。
+    const redirects = new Map();
+    for (const [old,targets] of aliases) {
+      if (!cities[old] && targets.size===1) redirects.set(old,[...targets][0]);
+    }
+    const geo = {石柱县:data.geo?.石柱,海西州:[97.3708,37.3747],海北州:[100.9011,36.9594],...data.geo};
+    return {...data,stations,cities,geo,redirects};
+  }
+
+  if (typeof window==='undefined' && typeof module!=='undefined') {
+    module.exports=radarData;
+    return;
+  }
+
   const $ = (s) => document.querySelector(s);
   const SVGNS = 'http://www.w3.org/2000/svg';
   const MIN_DUR = 4.5 * 60;
@@ -520,12 +616,27 @@
   function showSuggest(q) {
     const box = $('#rSuggest');
     const names = Object.keys((R.data && R.data.cities) || {});
-    const hits = q ? names.filter((n) => n.includes(q)).slice(0, 8) : names.slice(0, 0);
+    const hits = q ? names.filter(n=>n.includes(q)).slice(0,8) : [];
+    const examples = new Map();
+    const stationQuery=q.replace(/站$/,'');
+    if (stationQuery.length>=2) {
+      for (const [station,city] of Object.values(R.data.stations)) {
+        if (!station.startsWith(stationQuery) || stationQuery===city) continue;
+        if (!examples.has(city) || station===stationQuery) examples.set(city,station);
+        if (!hits.includes(city) && hits.length<8) hits.push(city);
+      }
+    }
+    const redirect = R.data.redirects.get(stationQuery);
+    if (redirect && !hits.includes(redirect)) hits.unshift(redirect);
     if (!hits.length) {
       box.hidden = true;
       return;
     }
-    box.innerHTML = hits.map((n) => `<li data-c="${esc(n)}">${esc(n)}<span class="s-d">${R.data.cities[n].length} 站</span></li>`).join('');
+    box.innerHTML = hits.map(n=>{
+      const example=examples.get(n);
+      const detail=example ? esc(example)+'站 · 全市' : '';
+      return `<li data-c="${esc(n)}">${esc(n)}<span class="s-d">${detail}${R.data.cities[n].length} 站</span></li>`;
+    }).join('');
     box.hidden = false;
   }
 
@@ -545,8 +656,16 @@
   function resolveCity(v) {
     const names = Object.keys((R.data && R.data.cities) || {});
     if (!v) return '';
-    const t = String(v).trim().replace(/[市站]$/, '');
+    const raw = String(v).trim().replace(/站$/, '');
+    const t = raw.replace(/市$/, '');
+    if (raw!==t) {
+      const exact = Object.values(R.data.stations).find(([name])=>name===raw);
+      if (exact) return exact[1];
+    }
     if (names.includes(t)) return t;
+    if (R.data.redirects.has(t)) return R.data.redirects.get(t);
+    const station = Object.values(R.data.stations).find(([name])=>name===t);
+    if (station) return station[1];
     const hit = names.find((n) => n.startsWith(t));
     return hit || '';
   }
@@ -725,7 +844,10 @@
   }
 
   function init(d) {
-    R.data = d;
+    R.data = radarData(d);
+    const count = $('#cityCount');
+    count.dataset.radar = String(Object.keys(R.data.cities).length);
+    if (!$('#view-city').hidden) count.textContent = count.dataset.radar;
     let shown=railDate();
     window.addEventListener('rail-day-change',()=>{
       const next=railDate();

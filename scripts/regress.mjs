@@ -129,6 +129,11 @@ try {
     await cdp.send('Page.navigate',{url:(process.env.FILE||BASE+'/index.html')+'?tab=city&rcity=上海'});
     for(let i=0;i<160;i++){await sleep(350);if(await cdp.eval("!!document.querySelector('#rList .rcard')"))break;}
     await cdp.eval("document.querySelector('#mapNotice')?.close()");
+    await cdp.eval("document.querySelector('#rCity').value='东兴';document.querySelector('#rCity').dispatchEvent(new Event('input'))");
+    await verify('东兴同名站区分',"document.querySelector('#rSuggest [data-c=包头]').innerText.includes('东兴站') && document.querySelector('#rSuggest [data-c=防城港]').innerText.includes('东兴市站')");
+    await cdp.eval("document.querySelector('#rCity').value='东乡站';document.querySelector('#rCity').dispatchEvent(new Event('input'))");
+    await verify('东乡站归入抚州',"!!document.querySelector('#rSuggest [data-c=抚州]')");
+    await cdp.eval("document.querySelector('#rHot [data-hot=上海]').click()");
     const card="document.querySelector('.rcard[data-city=抚州]')";
     console.log(await cdp.eval(card+"?.innerText"));
     await verify('城市标题显示实际到站',card+".querySelector('.rc-stations').textContent.includes('到站 东乡站')");

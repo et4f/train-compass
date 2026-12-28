@@ -828,6 +828,8 @@ function dayLabel(m) {
 /* ---------- 视图切换：看一座城 / 看两座城 ---------- */
 function setTab(name) {
   const tab = name === 'pair' ? 'pair' : 'city';
+  const count=$('#cityCount');
+  if (DATA) count.textContent=tab==='city' && count.dataset.radar ? count.dataset.radar : Object.keys(DATA.cities).length;
   $('#view-city').hidden = tab !== 'city';
   $('#view-pair').hidden = tab !== 'pair';
   document.querySelectorAll('#tabbar .seg').forEach((b) => {
@@ -1362,7 +1364,7 @@ function getDeepWorker() {
       const url = URL.createObjectURL(new Blob([window.__ROUTER_WORKER__], {type:'text/javascript'}));
       try { deepWorker = new Worker(url); } finally { URL.revokeObjectURL(url); }
     } else {
-      deepWorker = new Worker('worker-deep.js?v=2026122805');
+      deepWorker = new Worker('worker-deep.js?v=2026122806');
     }
     const instance=deepWorker;
     const failed = (reason) => {
