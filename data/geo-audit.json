@@ -1,14 +1,14 @@
 {
   "summary": {
-    "pairs": 22529,
+    "pairs": 22580,
     "manual": 15,
-    "model": 22379,
+    "model": 22417,
     "missing": 84,
-    "suspect": 51,
-    "over500": 53,
-    "modelAtCap": 14597,
+    "suspect": 64,
+    "over500": 59,
+    "modelAtCap": 14630,
     "missingStations": 18,
-    "suspectStations": 2
+    "suspectStations": 3
   },
   "stations": [
     {
@@ -103,6 +103,19 @@
       ]
     },
     {
+      "code": "U:巴彦浩特",
+      "name": "巴彦浩特",
+      "city": "银川",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 7,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
       "code": "U:沧州东",
       "name": "沧州东",
       "city": "沧州",
@@ -131,19 +144,6 @@
     {
       "code": "U:巴润别立",
       "name": "巴润别立",
-      "city": "银川",
-      "center": null,
-      "median": null,
-      "neighbors": [],
-      "stops": 6,
-      "status": "missing",
-      "reasons": [
-        "缺少有效坐标"
-      ]
-    },
-    {
-      "code": "U:巴彦浩特",
-      "name": "巴彦浩特",
       "city": "银川",
       "center": null,
       "median": null,
@@ -232,6 +232,23 @@
       "status": "suspect",
       "reasons": [
         "远离城市且相邻区间速度异常"
+      ]
+    },
+    {
+      "code": "XOV",
+      "name": "孝西",
+      "city": "吕梁",
+      "center": 440.06166093972837,
+      "median": 496.09501159726915,
+      "neighbors": [
+        "JXV",
+        "BGV"
+      ],
+      "stops": 2,
+      "status": "suspect",
+      "reasons": [
+        "远离城市且相邻区间速度异常",
+        "至少两个相邻区间速度异常"
       ]
     },
     {
