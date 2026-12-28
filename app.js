@@ -603,6 +603,13 @@ function applySamples(active,date) {
     return true;
   });
 }
+function observedNote(meta,date,now=Date.now()) {
+  const ms=Date.parse(meta.observed?.[date]);
+  if (!Number.isFinite(ms)) return '';
+  const stamp=new Date(ms+8*3600000).toISOString();
+  const label=compactDate(stamp.slice(0,10),railDate(now))+' '+stamp.slice(11,16);
+  return ' · 该日车次清单采于 '+label+'（北京时间）'+(now-ms>=48*3600000?'，已超过两天，请核对 12306':'');
+}
 function selectEdition(pack) {
   if (!pack.previous) return pack;
   const {previous,...current}=pack;
@@ -624,6 +631,7 @@ function selectEdition(pack) {
   const missing=travelDate && active.samples && !active.samples.dates.includes(travelDate);
   $('#editionNote').textContent=(edition==='previous'?'12 月 27 日及以前 · 旧图':'12 月 28 日起 · 新图')+
     (estimated?' · 超出样本，按星期推算':missing?' · 当天暂无样本，按星期推算':travelDate?' · 按上车星期筛选':' · 未选日期，显示本图各星期的车次')+
+    (travelDate && !estimated && !missing?observedNote(active.meta,travelDate):'')+
     '。跨调图日的夜车和换乘请核对 12306。';
   return active;
 }
@@ -1337,7 +1345,7 @@ function getDeepWorker() {
       const url = URL.createObjectURL(new Blob([window.__ROUTER_WORKER__], {type:'text/javascript'}));
       try { deepWorker = new Worker(url); } finally { URL.revokeObjectURL(url); }
     } else {
-      deepWorker = new Worker('worker-deep.js?v=2026122802');
+      deepWorker = new Worker('worker-deep.js?v=2026122803');
     }
     const instance=deepWorker;
     const failed = (reason) => {

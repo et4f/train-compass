@@ -31,7 +31,7 @@ const load=new Function('window','data',read('app.js').split('boot().catch')[0]+
   DATA=data; ST=data.stations; CITY=data.cities;
   CIX=buildCityIndex(DATA.trains); buildPlaces();
   state.types=new Set(DATA.trains.map(t=>t.t));
-  return {state,snapshotInfo,applySamples,lookup:trainIndexOf(),one:(a,b)=>findTransfers(resolvePlace(a),resolvePlace(b)),
+  return {state,snapshotInfo,applySamples,observedNote,lookup:trainIndexOf(),one:(a,b)=>findTransfers(resolvePlace(a),resolvePlace(b)),
     direct:(a,b)=>findDirect(resolvePlace(a),resolvePlace(b)),renderTrip};
 `);
 const ui=load({RS},data);
@@ -51,6 +51,10 @@ ui.applySamples(sparse,dates[21]);
 assert.deepEqual(sparse.trains[0],{n:'late',m:[1]});
 assert.equal(ui.snapshotInfo(sparse.meta,Date.parse('2027-01-04')).range,'2026/12/28–01/02、01/05–01/18');
 assert.match(ui.snapshotInfo(sparse.meta,Date.parse('2027-01-04')).warning,/暂无采样/);
+const sampleTime={observed:{'2027-02-06':'2027-01-22T23:00:00Z'}};
+assert.match(ui.observedNote(sampleTime,'2027-02-06',Date.parse('2027-01-23')),/01\/23 07:00/);
+assert.match(ui.observedNote(sampleTime,'2027-02-06',Date.parse('2027-01-26')),/超过两天/);
+assert.equal(ui.observedNote(sampleTime,'2027-02-05'),'');
 const snapshot={generated:'2026-12-26T18:03:40Z',window:{from:'2026-12-21',to:'2026-12-27'}};
 const lastDay=ui.snapshotInfo(snapshot,Date.parse('2026-12-27T15:59:59Z'));
 assert.equal(lastDay.short,'12/27 02:03');

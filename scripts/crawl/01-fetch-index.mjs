@@ -15,6 +15,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {recordTimes} from './week-index.mjs';
 import { addIndexRow } from '../train-codes.mjs';
 
 const DATA = path.resolve(import.meta.dirname, '..', '..', 'data');
@@ -247,7 +248,7 @@ async function main() {
   if (WEEK_DIR) {
     if (process.argv.length > 3 || out.length < 8000) throw Error('周抓必须完整采集所有字头且不少于 8000 趟 '+BASE);
     await fs.mkdir(WEEK_DIR,{recursive:true});
-    await fs.writeFile(path.join(WEEK_DIR,BASE+'.json'),JSON.stringify({date:BASE,rows:out}));
+    await fs.writeFile(path.join(WEEK_DIR,BASE+'.json'),JSON.stringify({date:BASE,rows:out,observedAt:new Date().toISOString()}));
     console.log('周抓完成',BASE,out.length);
     return;
   }
@@ -269,6 +270,7 @@ async function main() {
       console.warn('    增量不完整，保留原有清单',iso,before.length);
     } else {
       await fs.writeFile(target, JSON.stringify(out.map(t=>t.trainNo)));
+      await recordTimes([[iso,new Date().toISOString()]]);
       console.log('    已保存开行清单',iso,out.length);
     }
     const keepDays = 90;

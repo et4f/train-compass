@@ -4,7 +4,7 @@ on:
   # 每天三档（均为北京时间）：06:00 / 18:00 / 23:30。
   # GitHub 对 schedule 会延迟甚至丢弃，12306 对 Runner 出口也时好时坏——
   # 06:00 那次被丢或撞上断连，傍晚和深夜还有两次兜底。缓存按周共享，
-  # 同一天的重复跑只做增量，成本很低；concurrency 保证三档不并行。
+  # 2026-12-29 至 2027-02-06 早晚分批复查春运日期。其余时段走日增量。
   schedule:
     - cron: '0 22 * * *'
     - cron: '0 10 * * *'
@@ -36,7 +36,7 @@ concurrency:
 
 jobs:
   plan:
-    if: github.event.schedule == '17 0 * * 1' || inputs.weekly == true
+    if: github.event.schedule == '17 0 * * 1' || inputs.weekly == true || github.event.schedule == '0 22 * * *' || github.event.schedule == '0 10 * * *'
     runs-on: ubuntu-latest
     outputs:
       dates: ${{ steps.week.outputs.dates }}
@@ -48,13 +48,14 @@ jobs:
       - run: node scripts/test-week.mjs
       - id: week
         env:
+          PLAN_CRON: ${{ github.event.schedule }}
           WEEK_DAYS: ${{ inputs.days || 7 }}
           WEEK_START: ${{ inputs.start }}
         run: echo "dates=$(node scripts/crawl/week-index.mjs --dates)" >> "$GITHUB_OUTPUT"
 
   collect:
     needs: plan
-    if: needs.plan.result == 'success'
+    if: needs.plan.result == 'success' && needs.plan.outputs.dates != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 230
     permissions:
@@ -93,7 +94,7 @@ jobs:
     needs: [plan, collect]
     if: >-
       always() && !cancelled() &&
-      ((needs.plan.result == 'skipped' && needs.collect.result == 'skipped') ||
+      (((needs.plan.result == 'skipped' || (needs.plan.result == 'success' && needs.plan.outputs.dates == '[]')) && needs.collect.result == 'skipped') ||
        (needs.plan.result == 'success' && (needs.collect.result == 'success' || needs.collect.result == 'failure')))
     runs-on: ubuntu-latest
     timeout-minutes: 240
@@ -142,14 +143,15 @@ jobs:
           done
 
       - uses: actions/download-artifact@v4
-        if: needs.plan.result == 'success'
+        if: needs.collect.result != 'skipped'
         with:
           pattern: day-*
           merge-multiple: true
           path: week-index
       - name: 校验并汇总逐日清单
-        if: needs.plan.result == 'success'
+        if: needs.collect.result != 'skipped'
         env:
+          PLAN_CRON: ${{ github.event.schedule }}
           ALLOW_PARTIAL: ${{ needs.collect.result == 'failure' }}
           DATES: ${{ needs.plan.outputs.dates }}
         run: node scripts/crawl/week-index.mjs week-index "$DATES"

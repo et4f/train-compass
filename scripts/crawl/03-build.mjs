@@ -531,8 +531,12 @@ async function main() {
   const xfer = { baseSame: rules.baseSame || 12, baseDiff: rules.baseDiff || 60, same, diff };
   console.log(`换乘表：按枢纽 ${hubHit} 站、按小站 ${smallHit} 站、同城距离 ${modelHit} 对、手工加码 ${pairHit} 对`);
 
+  const observed=await fs.readFile(path.join(DATA,'history','observed.json'),'utf8').then(JSON.parse)
+    .catch(e=>{if(e.code==='ENOENT')return {};throw e;});
+  const included=week.samples?.length>7?week.samples.map(s=>s.date):week.dates;
   const out = {
     meta: {
+      observed:Object.fromEntries(included.filter(d=>observed[d]).map(d=>[d,observed[d]])),
       generated: new Date().toISOString(),
       baseDate,
       window: winFrom ? { from: winFrom, to: winTo } : null,

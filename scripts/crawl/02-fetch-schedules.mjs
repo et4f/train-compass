@@ -138,6 +138,12 @@ async function main() {
       const schedule=JSON.parse(await fs.readFile(full,'utf8'));
       // 调图前的缓存即使站数相同也不能证明新图沿用旧时刻。
       if (base.baseDate>='20261228' && !(schedule.date>='2026-12-28')) continue;
+      // 春运每天轮换复核约七分之一的近程缓存，覆盖站数未变但时刻调整的情况。
+      if (base.rotate && row.departDate===base.baseDate.replace(/^(....)(..)(..)$/, '$1-$2-$3') &&
+          [...no].reduce((h,c)=>(h*31+c.charCodeAt(0))%7,0)===new Date(row.departDate).getUTCDay()) {
+        changed.add(no);
+        continue;
+      }
       if (!matches(row,schedule.stops) && !(row.next && matches({...row,...row.next},schedule.stops))) {
         changed.add(no);
         continue;
