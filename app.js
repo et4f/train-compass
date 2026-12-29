@@ -1364,7 +1364,7 @@ function getDeepWorker() {
       const url = URL.createObjectURL(new Blob([window.__ROUTER_WORKER__], {type:'text/javascript'}));
       try { deepWorker = new Worker(url); } finally { URL.revokeObjectURL(url); }
     } else {
-      deepWorker = new Worker('worker-deep.js?v=2026122807');
+      deepWorker = new Worker('worker-deep.js?v=2026122808');
     }
     const instance=deepWorker;
     const failed = (reason) => {
