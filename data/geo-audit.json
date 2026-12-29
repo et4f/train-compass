@@ -220,22 +220,6 @@
       ]
     },
     {
-      "code": "HPN",
-      "name": "华容东",
-      "city": "鄂州",
-      "center": 203.08119356264228,
-      "median": 199.03233399592446,
-      "neighbors": [
-        "KAN",
-        "GNN"
-      ],
-      "stops": 2,
-      "status": "suspect",
-      "reasons": [
-        "至少两个相邻区间速度异常"
-      ]
-    },
-    {
       "code": "U:姜家",
       "name": "姜家",
       "city": "哈尔滨",
@@ -264,6 +248,22 @@
       "status": "suspect",
       "reasons": [
         "远离城市且相邻区间速度异常",
+        "至少两个相邻区间速度异常"
+      ]
+    },
+    {
+      "code": "HPN",
+      "name": "华容东",
+      "city": "鄂州",
+      "center": 203.08119356264228,
+      "median": 199.03233399592446,
+      "neighbors": [
+        "KAN",
+        "GNN"
+      ],
+      "stops": 2,
+      "status": "suspect",
+      "reasons": [
         "至少两个相邻区间速度异常"
       ]
     },
