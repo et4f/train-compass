@@ -1,12 +1,12 @@
 {
   "summary": {
-    "pairs": 22584,
+    "pairs": 22593,
     "manual": 15,
-    "model": 22410,
+    "model": 22419,
     "missing": 84,
     "suspect": 75,
     "over500": 70,
-    "modelAtCap": 14623,
+    "modelAtCap": 14632,
     "missingStations": 18,
     "suspectStations": 4
   },
@@ -220,6 +220,22 @@
       ]
     },
     {
+      "code": "HPN",
+      "name": "华容东",
+      "city": "鄂州",
+      "center": 203.08119356264228,
+      "median": 199.03233399592446,
+      "neighbors": [
+        "KAN",
+        "GNN"
+      ],
+      "stops": 2,
+      "status": "suspect",
+      "reasons": [
+        "至少两个相邻区间速度异常"
+      ]
+    },
+    {
       "code": "U:姜家",
       "name": "姜家",
       "city": "哈尔滨",
@@ -252,22 +268,6 @@
       ]
     },
     {
-      "code": "HPN",
-      "name": "华容东",
-      "city": "鄂州",
-      "center": 203.08119356264228,
-      "median": 199.03233399592446,
-      "neighbors": [
-        "KAN",
-        "GNN"
-      ],
-      "stops": 2,
-      "status": "suspect",
-      "reasons": [
-        "至少两个相邻区间速度异常"
-      ]
-    },
-    {
       "code": "U:沙园",
       "name": "沙园",
       "city": "绥化",
@@ -285,9 +285,9 @@
       ]
     },
     {
-      "code": "U:珠玑巷",
-      "name": "珠玑巷",
-      "city": "韶关",
+      "code": "U:寨西店",
+      "name": "寨西店",
+      "city": "石家庄",
       "center": null,
       "median": null,
       "neighbors": [],
@@ -298,9 +298,9 @@
       ]
     },
     {
-      "code": "U:寨西店",
-      "name": "寨西店",
-      "city": "石家庄",
+      "code": "U:珠玑巷",
+      "name": "珠玑巷",
+      "city": "韶关",
       "center": null,
       "median": null,
       "neighbors": [],
