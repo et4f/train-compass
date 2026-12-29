@@ -1,14 +1,14 @@
 {
   "summary": {
-    "pairs": 22582,
+    "pairs": 22584,
     "manual": 15,
-    "model": 22419,
+    "model": 22410,
     "missing": 84,
-    "suspect": 64,
-    "over500": 59,
-    "modelAtCap": 14632,
+    "suspect": 75,
+    "over500": 70,
+    "modelAtCap": 14623,
     "missingStations": 18,
-    "suspectStations": 3
+    "suspectStations": 4
   },
   "stations": [
     {
@@ -268,9 +268,26 @@
       ]
     },
     {
-      "code": "U:寨西店",
-      "name": "寨西店",
-      "city": "石家庄",
+      "code": "U:沙园",
+      "name": "沙园",
+      "city": "绥化",
+      "center": 2892.75934019365,
+      "median": 2933.037197325019,
+      "neighbors": [
+        "SIB",
+        "SHB"
+      ],
+      "stops": 1,
+      "status": "suspect",
+      "reasons": [
+        "远离城市且相邻区间速度异常",
+        "至少两个相邻区间速度异常"
+      ]
+    },
+    {
+      "code": "U:珠玑巷",
+      "name": "珠玑巷",
+      "city": "韶关",
       "center": null,
       "median": null,
       "neighbors": [],
@@ -281,9 +298,9 @@
       ]
     },
     {
-      "code": "U:珠玑巷",
-      "name": "珠玑巷",
-      "city": "韶关",
+      "code": "U:寨西店",
+      "name": "寨西店",
+      "city": "石家庄",
       "center": null,
       "median": null,
       "neighbors": [],
