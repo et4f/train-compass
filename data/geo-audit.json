@@ -1,20 +1,59 @@
 {
   "summary": {
-    "pairs": 22593,
+    "pairs": 22584,
     "manual": 15,
-    "model": 22419,
+    "model": 22410,
     "missing": 84,
     "suspect": 75,
     "over500": 70,
-    "modelAtCap": 14632,
+    "modelAtCap": 14623,
     "missingStations": 18,
     "suspectStations": 4
   },
   "stations": [
     {
+      "code": "U:遥墙机场",
+      "name": "遥墙机场",
+      "city": "济南",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 14,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
       "code": "U:黄骅港",
       "name": "黄骅港",
       "city": "沧州",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 12,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:济阳",
+      "name": "济阳",
+      "city": "济阳",
+      "center": null,
+      "median": null,
+      "neighbors": [],
+      "stops": 12,
+      "status": "missing",
+      "reasons": [
+        "缺少有效坐标"
+      ]
+    },
+    {
+      "code": "U:惠民",
+      "name": "惠民",
+      "city": "惠民",
       "center": null,
       "median": null,
       "neighbors": [],
@@ -67,19 +106,6 @@
       "code": "U:黄骅东",
       "name": "黄骅东",
       "city": "黄骅",
-      "center": null,
-      "median": null,
-      "neighbors": [],
-      "stops": 8,
-      "status": "missing",
-      "reasons": [
-        "缺少有效坐标"
-      ]
-    },
-    {
-      "code": "U:遥墙机场",
-      "name": "遥墙机场",
-      "city": "济南",
       "center": null,
       "median": null,
       "neighbors": [],
@@ -155,32 +181,6 @@
       ]
     },
     {
-      "code": "U:济阳",
-      "name": "济阳",
-      "city": "济阳",
-      "center": null,
-      "median": null,
-      "neighbors": [],
-      "stops": 6,
-      "status": "missing",
-      "reasons": [
-        "缺少有效坐标"
-      ]
-    },
-    {
-      "code": "U:惠民",
-      "name": "惠民",
-      "city": "惠民",
-      "center": null,
-      "median": null,
-      "neighbors": [],
-      "stops": 6,
-      "status": "missing",
-      "reasons": [
-        "缺少有效坐标"
-      ]
-    },
-    {
       "code": "U:容县南",
       "name": "容县南",
       "city": "玉林",
@@ -220,22 +220,6 @@
       ]
     },
     {
-      "code": "HPN",
-      "name": "华容东",
-      "city": "鄂州",
-      "center": 203.08119356264228,
-      "median": 199.03233399592446,
-      "neighbors": [
-        "KAN",
-        "GNN"
-      ],
-      "stops": 2,
-      "status": "suspect",
-      "reasons": [
-        "至少两个相邻区间速度异常"
-      ]
-    },
-    {
       "code": "U:姜家",
       "name": "姜家",
       "city": "哈尔滨",
@@ -264,6 +248,22 @@
       "status": "suspect",
       "reasons": [
         "远离城市且相邻区间速度异常",
+        "至少两个相邻区间速度异常"
+      ]
+    },
+    {
+      "code": "HPN",
+      "name": "华容东",
+      "city": "鄂州",
+      "center": 203.08119356264228,
+      "median": 199.03233399592446,
+      "neighbors": [
+        "KAN",
+        "GNN"
+      ],
+      "stops": 2,
+      "status": "suspect",
+      "reasons": [
         "至少两个相邻区间速度异常"
       ]
     },
